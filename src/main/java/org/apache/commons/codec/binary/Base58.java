@@ -19,6 +19,7 @@ package org.apache.commons.codec.binary;
 
 import java.math.BigInteger;
 import java.util.Arrays;
+import java.util.Objects;
 import java.util.function.BiConsumer;
 
 /**
@@ -250,13 +251,38 @@ public class Base58 extends BaseNCodec {
         final byte[] decodeTable = new byte[DECODING_TABLE_LENGTH];
         Arrays.fill(decodeTable, (byte) -1);
         for (int i = 0; i < encodeTable.length; i++) {
-            final int encodedByte = encodeTable[i] & 0xff;
+            final int encodedByte = encodeTable[i] & MASK_8BITS;
             if (decodeTable[encodedByte] != -1) {
                 throw new IllegalArgumentException("encodeTable must not contain duplicate entries.");
             }
             decodeTable[encodedByte] = (byte) i;
         }
         return decodeTable;
+    }
+
+    private static int countLeadingBytes(final byte[] data, final int targetUnsignedByte) {
+        int count = 0;
+        for (final byte b : data) {
+            if ((b & MASK_8BITS) != targetUnsignedByte) {
+                break;
+            }
+            count++;
+        }
+        return count;
+    }
+
+    private static byte[] expandWordsToBytes(final int[] words, final int wordsStart, final int numWords) {
+        final int activeWords = numWords - wordsStart;
+        final byte[] raw = new byte[activeWords * 4];
+        for (int i = 0; i < activeWords; i++) {
+            final int w = words[wordsStart + i];
+            final int baseIndex = i * 4;
+            raw[baseIndex] = (byte) (w >>> 24);
+            raw[baseIndex + 1] = (byte) (w >>> 16);
+            raw[baseIndex + 2] = (byte) (w >>> 8);
+            raw[baseIndex + 3] = (byte) w;
+        }
+        return raw;
     }
 
     /**
@@ -326,14 +352,14 @@ public class Base58 extends BaseNCodec {
         }
         final int accumulated = context.ibitWorkArea;
         checkLength(length, accumulated, maximum, operation);
-        if (length > Integer.MAX_VALUE - 8 - accumulated) {
+        if (length > MAX_BUFFER_SIZE - accumulated) {
             throw new IllegalArgumentException("Base58 input too large to accumulate: " + ((long) accumulated + length) + " bytes.");
         }
         final int required = accumulated + length;
         byte[] buffer = context.buffer != null ? context.buffer : EMPTY_BYTE_ARRAY;
         if (required > buffer.length) {
             // Grow geometrically to amortize copying across chunks.
-            buffer = Arrays.copyOf(buffer, (int) Math.min(Math.max((long) buffer.length * 2, required), Math.min(maximum, Integer.MAX_VALUE - 8L)));
+            buffer = Arrays.copyOf(buffer, (int) Math.min(Math.max((long) buffer.length * 2, required), Math.min(maximum, (long) MAX_BUFFER_SIZE)));
         }
         System.arraycopy(array, offset, buffer, accumulated, length);
         context.buffer = buffer;
@@ -355,21 +381,14 @@ public class Base58 extends BaseNCodec {
      * Leading characters that match the first Base58 alphabet entry each represent a leading zero byte in the output.
      * </p>
      *
-     * @param base58  The Base58 encoded data.
+     * @param base58  The Base58 encoded data (already length-validated by {@link #code}).
      * @param context The context for this decoding operation.
-     * @throws IllegalArgumentException Thrown if the Base58 data contains invalid characters or is longer than the configured maximum decode length.
+     * @throws IllegalArgumentException Thrown if the Base58 data contains invalid characters.
      */
     private void convertFromBase58(final byte[] base58, final Context context) {
-        checkLength(base58.length, 0, maxDecodeLength, "decode");
-        final int zero = encodeTable[0] & 0xff;
+        final int zero = encodeTable[0] & MASK_8BITS;
         // Count leading Base58 "zero" characters; each represents a leading zero byte in the output.
-        int leadingZeros = 0;
-        for (final byte b : base58) {
-            if ((b & 0xff) != zero) {
-                break;
-            }
-            leadingZeros++;
-        }
+        final int leadingZeros = countLeadingBytes(base58, zero);
         // Horner's scheme uses 32-bit words and a long carry, avoiding per-digit BigInteger allocation.
         // wordsStart tracks the active word range, which grows linearly with the number of digits.
         // Traversing this range for each digit makes conversion quadratic in the input length.
@@ -381,7 +400,7 @@ public class Base58 extends BaseNCodec {
         final int[] words = new int[numWords];
         int wordsStart = numWords; // grows leftward as the value increases
         for (int i = leadingZeros; i < base58.length; i++) {
-            final int b = base58[i] & 0xff;
+            final int b = base58[i] & MASK_8BITS;
             final int digit = b < decodeTable.length ? decodeTable[b] : -1;
             if (digit < 0) {
                 throw new IllegalArgumentException(String.format("Invalid character in Base58 string: 0x%02x", b));
@@ -399,19 +418,8 @@ public class Base58 extends BaseNCodec {
             }
         }
         // Expand active words to bytes (big-endian), then skip leading zero bytes.
-        final int activeWords = numWords - wordsStart;
-        final byte[] raw = new byte[activeWords * 4];
-        for (int i = 0; i < activeWords; i++) {
-            final int w = words[wordsStart + i];
-            raw[i * 4] = (byte) (w >>> 24);
-            raw[i * 4 + 1] = (byte) (w >>> 16);
-            raw[i * 4 + 2] = (byte) (w >>> 8);
-            raw[i * 4 + 3] = (byte) w;
-        }
-        int rawStart = 0;
-        while (rawStart < raw.length && raw[rawStart] == 0) {
-            rawStart++;
-        }
+        final byte[] raw = expandWordsToBytes(words, wordsStart, numWords);
+        final int rawStart = countLeadingBytes(raw, 0);
         // Assemble result: leadingZeros zero bytes followed by the decoded value.
         final int decodedLength = raw.length - rawStart;
         final byte[] result = new byte[leadingZeros + decodedLength];
@@ -422,7 +430,7 @@ public class Base58 extends BaseNCodec {
     }
 
     /**
-     * Converts accumulated binary data to Base58 encoding.
+     * Converts accumulated binary data to Base58 encoding and writes the encoded bytes into the context buffer.
      * <p>
      * Uses BigInteger arithmetic to convert the binary data to Base58. Leading zeros in the binary data are represented as the first character in the Base58
      * alphabet.
@@ -430,9 +438,8 @@ public class Base58 extends BaseNCodec {
      *
      * @param accumulate The binary data to encode.
      * @param context    The context for this encoding operation.
-     * @return The buffer containing the encoded data.
      */
-    private byte[] convertToBase58(final byte[] accumulate, final Context context) {
+    private void convertToBase58(final byte[] accumulate, final Context context) {
         final StringBuilder base58 = getStringBuilder(accumulate);
         final byte[] encodedBytes = new byte[base58.length()];
         for (int i = 0; i < encodedBytes.length; i++) {
@@ -441,7 +448,6 @@ public class Base58 extends BaseNCodec {
         final byte[] buffer = ensureBufferSize(encodedBytes.length, context);
         System.arraycopy(encodedBytes, 0, buffer, context.pos, encodedBytes.length);
         context.pos += encodedBytes.length;
-        return buffer;
     }
 
     /**
@@ -490,6 +496,7 @@ public class Base58 extends BaseNCodec {
      */
     @Override
     public long getEncodedLength(final byte[] array) {
+        Objects.requireNonNull(array, "array");
         checkLength(array.length, 0, maxEncodeLength, "encode");
         return getStringBuilder(array).length();
     }
@@ -506,20 +513,14 @@ public class Base58 extends BaseNCodec {
      */
     private StringBuilder getStringBuilder(final byte[] accumulate) {
         BigInteger value = new BigInteger(1, accumulate);
-        int leadingZeros = 0;
-        for (final byte b : accumulate) {
-            if (b != 0) {
-                break;
-            }
-            leadingZeros++;
-        }
+        final int leadingZeros = countLeadingBytes(accumulate, 0);
         final StringBuilder base58 = new StringBuilder();
         while (value.signum() > 0) {
             final BigInteger[] divRem = value.divideAndRemainder(BASE);
-            base58.append((char) (encodeTable[divRem[1].intValue()] & 0xff));
+            base58.append((char) (encodeTable[divRem[1].intValue()] & MASK_8BITS));
             value = divRem[0];
         }
-        final char zero = (char) (encodeTable[0] & 0xff);
+        final char zero = (char) (encodeTable[0] & MASK_8BITS);
         for (int i = 0; i < leadingZeros; i++) {
             base58.append(zero);
         }
@@ -534,7 +535,7 @@ public class Base58 extends BaseNCodec {
      */
     @Override
     protected boolean isInAlphabet(final byte value) {
-        final int octet = value & 0xff;
+        final int octet = value & MASK_8BITS;
         return octet < decodeTable.length && decodeTable[octet] != -1;
     }
 }

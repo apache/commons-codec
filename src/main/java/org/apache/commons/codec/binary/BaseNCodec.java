@@ -244,7 +244,7 @@ public abstract class BaseNCodec implements BinaryEncoder, BinaryDecoder {
          * @return {@code this} instance.
          */
         public B setLineSeparator(final byte... lineSeparator) {
-            this.lineSeparator = clone(lineSeparator , CHUNK_SEPARATOR);
+            this.lineSeparator = clone(lineSeparator, CHUNK_SEPARATOR);
             return asThis();
         }
 
@@ -371,7 +371,7 @@ public abstract class BaseNCodec implements BinaryEncoder, BinaryDecoder {
      * The {@value} character limit does not count the trailing CRLF, but counts all other characters, including any equal signs.
      * </p>
      *
-     * @see <a href="https://tools.ietf.org/html/rfc1421">RFC 1421 section 4.3.2.4</a>
+     * @see <a href="https://tools.ietf.org/rfc/rfc1421">RFC 1421 section 4.3.2.4</a>
      */
     public static final int PEM_CHUNK_SIZE = 64;
     private static final int DEFAULT_BUFFER_RESIZE_FACTOR = 2;
@@ -390,7 +390,7 @@ public abstract class BaseNCodec implements BinaryEncoder, BinaryDecoder {
      * <blockquote> Some VMs reserve some header words in an array. Attempts to allocate larger arrays may result in OutOfMemoryError: Requested array size
      * exceeds VM limit. </blockquote>
      */
-    private static final int MAX_BUFFER_SIZE = Integer.MAX_VALUE - 8;
+    static final int MAX_BUFFER_SIZE = Integer.MAX_VALUE - 8;
 
     /** Mask used to extract 8 bits, used in decoding bytes */
     protected static final int MASK_8BITS = 0xff;
@@ -435,12 +435,15 @@ public abstract class BaseNCodec implements BinaryEncoder, BinaryDecoder {
     /**
      * Create a positive capacity at least as large the minimum required capacity. If the minimum capacity is negative then this throws an OutOfMemoryError as
      * no array can be allocated.
+     * <p>
+     * Package-private to allow direct unit testing of overflow and maximum capacity bounds.
+     * </p>
      *
      * @param minCapacity The minimum capacity.
      * @return The capacity.
      * @throws OutOfMemoryError Thrown if the {@code minCapacity} is negative.
      */
-    private static int createPositiveCapacity(final int minCapacity) {
+    static int createPositiveCapacity(final int minCapacity) {
         if (minCapacity < 0) {
             // overflow
             throw new OutOfMemoryError("Unable to allocate array size: " + (minCapacity & 0xffffffffL));
@@ -866,6 +869,7 @@ public abstract class BaseNCodec implements BinaryEncoder, BinaryDecoder {
      * @return The buffer.
      */
     protected byte[] ensureBufferSize(final int size, final Context context) {
+        gte0(size);
         if (context.buffer == null) {
             context.buffer = new byte[Math.max(size, getDefaultBufferSize())];
             context.pos = 0;
@@ -908,6 +912,7 @@ public abstract class BaseNCodec implements BinaryEncoder, BinaryDecoder {
      * @return amount of space needed to encode the supplied array. Returns a long since a max-len array will require &gt; Integer.MAX_VALUE.
      */
     public long getEncodedLength(final byte[] array) {
+        Objects.requireNonNull(array, "array");
         // Calculate non-chunked size - rounded up to allow for padding
         // cast to long is needed to avoid possibility of overflow
         long len = (array.length + unencodedBlockSize - 1) / unencodedBlockSize * (long) encodedBlockSize;
@@ -963,6 +968,11 @@ public abstract class BaseNCodec implements BinaryEncoder, BinaryDecoder {
         return isInAlphabet(StringUtils.getBytesUtf8(basen), true);
     }
 
+    private boolean isLineSeparatorStartOrActive(final int value, final byte[] lineSeparator, final Context context) {
+        return lineLength > 0 && (context.strictSeparatorPos > 0 || context.currentLinePos == lineLength
+                || value == (lineSeparator[0] & MASK_8BITS));
+    }
+
     /**
      * Tests whether decoding behavior is strict.
      *
@@ -1007,36 +1017,9 @@ public abstract class BaseNCodec implements BinaryEncoder, BinaryDecoder {
         return context.eof ? EOF : 0;
     }
 
-    /**
-     * Validates a byte against the canonical Base32 or Base64 encoding, consuming padding and line separators.
-     *
-     * @param value The unsigned input byte.
-     * @param lineSeparator The configured line separator.
-     * @param padded Whether the encoder pads partial blocks.
-     * @param context The decoding context, whose modulus counts alphabet characters only.
-     * @return Whether the byte is an alphabet character to decode.
-     * @throws IllegalArgumentException Thrown if the byte cannot occur in a canonical encoding.
-     */
-    boolean validateCanonicalByte(final int value, final byte[] lineSeparator, final boolean padded, final Context context) {
-        if (lineLength > 0 && (context.strictSeparatorPos > 0 || context.currentLinePos == lineLength ||
-                value == (lineSeparator[0] & MASK_8BITS))) {
-            if (context.currentLinePos == 0 || value != (lineSeparator[context.strictSeparatorPos] & MASK_8BITS)) {
-                throw new IllegalArgumentException("Strict decoding: Invalid line separator or line length.");
-            }
-            if (context.strictSeparatorPos == 0) {
-                validateCanonicalPadding(padded, context);
-                context.strictFinalLine = context.currentLinePos < lineLength;
-            }
-            if (++context.strictSeparatorPos == lineSeparator.length) {
-                context.strictSeparatorPos = 0;
-                context.currentLinePos = 0;
-            }
-            return false;
-        }
-        if (context.strictFinalLine) {
-            throw new IllegalArgumentException("Strict decoding: Data follows the final line separator.");
-        }
-        if (value == (pad & MASK_8BITS)) {
+    private boolean validateAlphabetOrPaddingByte(final int value, final boolean padded, final Context context) {
+        final boolean isPadByte = value == (pad & MASK_8BITS);
+        if (isPadByte) {
             if (!padded || context.modulus == 0 || context.strictPadding >= encodedBlockSize - context.modulus) {
                 throw new IllegalArgumentException("Strict decoding: Unexpected padding.");
             }
@@ -1050,7 +1033,28 @@ public abstract class BaseNCodec implements BinaryEncoder, BinaryDecoder {
         if (lineLength > 0) {
             context.currentLinePos++;
         }
-        return value != (pad & MASK_8BITS);
+        return !isPadByte;
+    }
+
+    /**
+     * Validates a byte against the canonical Base32 or Base64 encoding, consuming padding and line separators.
+     *
+     * @param value The unsigned input byte.
+     * @param lineSeparator The configured line separator.
+     * @param padded Whether the encoder pads partial blocks.
+     * @param context The decoding context, whose modulus counts alphabet characters only.
+     * @return Whether the byte is an alphabet character to decode.
+     * @throws IllegalArgumentException Thrown if the byte cannot occur in a canonical encoding.
+     */
+    boolean validateCanonicalByte(final int value, final byte[] lineSeparator, final boolean padded, final Context context) {
+        if (isLineSeparatorStartOrActive(value, lineSeparator, context)) {
+            validateLineSeparatorByte(value, lineSeparator, padded, context);
+            return false;
+        }
+        if (context.strictFinalLine) {
+            throw new IllegalArgumentException("Strict decoding: Data follows the final line separator.");
+        }
+        return validateAlphabetOrPaddingByte(value, padded, context);
     }
 
     /**
@@ -1077,6 +1081,20 @@ public abstract class BaseNCodec implements BinaryEncoder, BinaryDecoder {
     private void validateCanonicalPadding(final boolean padded, final Context context) {
         if (padded && context.modulus != 0 && context.strictPadding != encodedBlockSize - context.modulus) {
             throw new IllegalArgumentException("Strict decoding: Incorrect padding length.");
+        }
+    }
+
+    private void validateLineSeparatorByte(final int value, final byte[] lineSeparator, final boolean padded, final Context context) {
+        if (context.currentLinePos == 0 || value != (lineSeparator[context.strictSeparatorPos] & MASK_8BITS)) {
+            throw new IllegalArgumentException("Strict decoding: Invalid line separator or line length.");
+        }
+        if (context.strictSeparatorPos == 0) {
+            validateCanonicalPadding(padded, context);
+            context.strictFinalLine = context.currentLinePos < lineLength;
+        }
+        if (++context.strictSeparatorPos == lineSeparator.length) {
+            context.strictSeparatorPos = 0;
+            context.currentLinePos = 0;
         }
     }
 }
