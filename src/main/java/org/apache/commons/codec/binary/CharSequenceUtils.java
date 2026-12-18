@@ -16,6 +16,8 @@
  */
 package org.apache.commons.codec.binary;
 
+import java.util.Objects;
+
 /**
  * <p>
  * Operations on {@link CharSequence} that are {@code null} safe.
@@ -30,11 +32,26 @@ package org.apache.commons.codec.binary;
 public class CharSequenceUtils {
 
     /**
+     * Tests whether two characters match using Unicode case-insensitive comparison, following {@link String#regionMatches(boolean, int, String, int, int)}.
+     *
+     * @param c1 The first character.
+     * @param c2 The second character.
+     * @return {@code true} if the characters match ignoring case, {@code false} otherwise.
+     */
+    static boolean charsMatchIgnoreCase(final char c1, final char c2) {
+        final char u1 = Character.toUpperCase(c1);
+        final char u2 = Character.toUpperCase(c2);
+        if (u1 == u2) {
+            return true;
+        }
+        return Character.toLowerCase(u1) == Character.toLowerCase(u2);
+    }
+
+    /**
      * Green implementation of regionMatches.
      *
      * <p>
-     * Note: This function differs from the current implementation in Apache Commons Lang where the input indices are not valid. It is only used within this
-     * package.
+     * Validates bounds before comparing characters so out-of-range offsets or lengths return {@code false} consistently with {@link String#regionMatches}.
      * </p>
      *
      * @param cs         The {@code CharSequence} to be processed.
@@ -47,8 +64,16 @@ public class CharSequenceUtils {
      */
     static boolean regionMatches(final CharSequence cs, final boolean ignoreCase, final int thisStart,
             final CharSequence substring, final int start, final int length) {
+        Objects.requireNonNull(cs, "cs");
+        Objects.requireNonNull(substring, "substring");
         if (cs instanceof String && substring instanceof String) {
             return ((String) cs).regionMatches(ignoreCase, thisStart, (String) substring, start, length);
+        }
+        if (thisStart < 0 || start < 0 || length < 0) {
+            return false;
+        }
+        if (cs.length() - thisStart < length || substring.length() - start < length) {
+            return false;
         }
         int index1 = thisStart;
         int index2 = start;
@@ -59,12 +84,7 @@ public class CharSequenceUtils {
             if (c1 == c2) {
                 continue;
             }
-            if (!ignoreCase) {
-                return false;
-            }
-            // The same check as in String.regionMatches():
-            if (Character.toUpperCase(c1) != Character.toUpperCase(c2) &&
-                    Character.toLowerCase(c1) != Character.toLowerCase(c2)) {
+            if (!ignoreCase || !charsMatchIgnoreCase(c1, c2)) {
                 return false;
             }
         }

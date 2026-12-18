@@ -94,6 +94,22 @@ public class BaseNCodecInputStream<C extends BaseNCodec, T extends BaseNCodecInp
         }
     }
 
+    private static final int ENCODE_BUFFER_SIZE = 4096;
+    private static final int DECODE_BUFFER_SIZE = 8192;
+    private static final int SKIP_BUFFER_SIZE = 512;
+
+    private static byte[] createBuffer(final boolean doEncode) {
+        return new byte[doEncode ? ENCODE_BUFFER_SIZE : DECODE_BUFFER_SIZE];
+    }
+
+    private static void validateReadBounds(final byte[] array, final int offset, final int len) {
+        Objects.requireNonNull(array, "array");
+        if (offset < 0 || len < 0 || offset > array.length || len > array.length - offset) {
+            throw new IndexOutOfBoundsException(
+                    String.format("Invalid bounds: offset=%d, len=%d, array.length=%d", offset, len, array.length));
+        }
+    }
+
     private final C baseNCodec;
     private final boolean doEncode;
     private final byte[] singleByte = new byte[1];
@@ -108,10 +124,7 @@ public class BaseNCodecInputStream<C extends BaseNCodec, T extends BaseNCodecInp
      */
     @SuppressWarnings("resource") // Caller closes.
     protected BaseNCodecInputStream(final AbstracBuilder<T, C, B> builder) {
-        super(builder.getInputStream());
-        this.baseNCodec = builder.getBaseNCodec();
-        this.doEncode = builder.getEncode();
-        this.buf = new byte[doEncode ? 4096 : 8192];
+        this(builder.getInputStream(), builder.getBaseNCodec(), builder.getEncode());
     }
 
     /**
@@ -123,9 +136,9 @@ public class BaseNCodecInputStream<C extends BaseNCodec, T extends BaseNCodecInp
      */
     protected BaseNCodecInputStream(final InputStream inputStream, final C baseNCodec, final boolean doEncode) {
         super(inputStream);
+        this.baseNCodec = Objects.requireNonNull(baseNCodec, "baseNCodec");
         this.doEncode = doEncode;
-        this.baseNCodec = baseNCodec;
-        this.buf = new byte[doEncode ? 4096 : 8192];
+        this.buf = createBuffer(doEncode);
     }
 
     /**
@@ -144,6 +157,15 @@ public class BaseNCodecInputStream<C extends BaseNCodec, T extends BaseNCodecInp
     public int available() throws IOException {
         // Report EOF only after all buffered output has been consumed.
         return context.eof && !baseNCodec.hasData(context) ? 0 : 1;
+    }
+
+    /**
+     * Gets the internal read buffer size.
+     *
+     * @return The internal buffer length in bytes.
+     */
+    int getBufferSize() {
+        return buf.length;
     }
 
     /**
@@ -198,11 +220,7 @@ public class BaseNCodecInputStream<C extends BaseNCodec, T extends BaseNCodecInp
         while (r == 0) {
             r = read(singleByte, 0, 1);
         }
-        if (r > 0) {
-            final byte b = singleByte[0];
-            return b < 0 ? 256 + b : b;
-        }
-        return EOF;
+        return r > 0 ? singleByte[0] & BaseNCodec.MASK_8BITS : EOF;
     }
 
     /**
@@ -223,10 +241,7 @@ public class BaseNCodecInputStream<C extends BaseNCodec, T extends BaseNCodecInp
      */
     @Override
     public int read(final byte[] array, final int offset, final int len) throws IOException {
-        Objects.requireNonNull(array, "array");
-        if (offset < 0 || len < 0 || offset > array.length || offset + len > array.length) {
-            throw new IndexOutOfBoundsException();
-        }
+        validateReadBounds(array, offset, len);
         if (len == 0) {
             return 0;
         }
@@ -249,7 +264,7 @@ public class BaseNCodecInputStream<C extends BaseNCodec, T extends BaseNCodecInp
             final int read = baseNCodec.readResults(array, offset + readLen, len - readLen, context);
             if (read < 0) {
                 // Return the amount read or EOF
-                return readLen != 0 ? readLen : -1;
+                return readLen != 0 ? readLen : EOF;
             }
             readLen += read;
         }
@@ -279,16 +294,19 @@ public class BaseNCodecInputStream<C extends BaseNCodec, T extends BaseNCodecInp
         if (n < 0) {
             throw new IllegalArgumentException("Negative skip length: " + n);
         }
-        // skip in chunks of 512 bytes
-        final byte[] b = new byte[512];
+        if (n == 0) {
+            return 0;
+        }
+        // skip in chunks of at most SKIP_BUFFER_SIZE bytes
+        final byte[] b = new byte[(int) Math.min(SKIP_BUFFER_SIZE, n)];
         long todo = n;
         while (todo > 0) {
-            int len = (int) Math.min(b.length, todo);
-            len = this.read(b, 0, len);
-            if (len == EOF) {
+            final int requested = (int) Math.min(b.length, todo);
+            final int read = this.read(b, 0, requested);
+            if (read == EOF) {
                 break;
             }
-            todo -= len;
+            todo -= read;
         }
         return n - todo;
     }
