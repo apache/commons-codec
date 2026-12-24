@@ -179,6 +179,19 @@ class Base16Test {
     }
 
     @Test
+    void testDecodeZeroLengthWithBufferedNibble() {
+        final Base16 base16 = new Base16();
+        final BaseNCodec.Context context = new BaseNCodec.Context();
+        base16.decode(new byte[] { '4' }, 0, 1, context);
+        base16.decode(new byte[0], 0, 0, context);
+        base16.decode(new byte[] { '1' }, 0, 1, context);
+        base16.decode(new byte[0], 0, -1, context);
+        final byte[] out = new byte[base16.available(context)];
+        assertEquals(1, base16.readResults(out, 0, out.length, context));
+        assertArrayEquals(new byte[] { 0x41 }, out);
+    }
+
+    @Test
     void testCustomEncodeTableRejectsInvalidLength() {
         assertThrows(IllegalArgumentException.class,
                 () -> Base16.builder().setEncodeTable("0123456789ABCDE".getBytes(StandardCharsets.US_ASCII)));
