@@ -245,10 +245,10 @@ public class Md5Crypt {
             saltString = B64.getRandomSalt(8, random);
         } else {
             Objects.requireNonNull(prefix, "prefix");
-            if (prefix.length() < 3 || prefix.charAt(0) != '$' && prefix.charAt(prefix.length() - 1) != '$') {
+            if (prefix.length() < 3 || prefix.charAt(0) != '$' || prefix.charAt(prefix.length() - 1) != '$') {
                 throw new IllegalArgumentException("Invalid prefix value: " + prefix);
             }
-            final Pattern p = Pattern.compile("^" + prefix.replace("$", "\\$") + "([\\.\\/a-zA-Z0-9]{1,8}).*");
+            final Pattern p = Pattern.compile("^" + Pattern.quote(prefix) + "([\\.\\/a-zA-Z0-9]{1,8}).*");
             final Matcher m = p.matcher(salt);
             if (!m.find()) {
                 throw new IllegalArgumentException("Invalid salt value: " + salt);
