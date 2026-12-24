@@ -99,6 +99,16 @@ class Md5CryptTest {
     }
 
     @Test
+    void testMd5CryptPrefixValidationAndQuoting() {
+        final byte[] key = "secret".getBytes(StandardCharsets.UTF_8);
+        assertThrows(IllegalArgumentException.class, () -> Md5Crypt.md5Crypt(key, "$apr1abcd", "$apr1"));
+        assertThrows(IllegalArgumentException.class, () -> Md5Crypt.md5Crypt(key, "apr1$abcd", "apr1$"));
+        assertThrows(IllegalArgumentException.class, () -> Md5Crypt.md5Crypt(key, "$1X$abcd", "$1.$"));
+        assertTrue(Md5Crypt.md5Crypt(key, "$1.$abcd", "$1.$").startsWith("$1.$abcd$"));
+        assertTrue(Md5Crypt.md5Crypt(key, "$(1)$abcd", "$(1)$").startsWith("$(1)$abcd$"));
+    }
+
+    @Test
     void testZeroOutInput() {
         final byte[] buffer = new byte[200];
         Arrays.fill(buffer, (byte) 'A');
