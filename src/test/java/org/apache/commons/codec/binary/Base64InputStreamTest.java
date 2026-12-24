@@ -71,6 +71,16 @@ class Base64InputStreamTest {
         }
     }
 
+    @Test
+    void testReadOffsetPlusLengthOverflow() throws IOException {
+        final InputStream ins = new ByteArrayInputStream(StringUtils.getBytesIso8859_1("QQ=="));
+        try (Base64InputStream b64stream = new Base64InputStream(ins)) {
+            final byte[] buf = new byte[10];
+            assertThrows(IndexOutOfBoundsException.class, () -> b64stream.read(buf, 5, Integer.MAX_VALUE));
+            assertThrows(IndexOutOfBoundsException.class, () -> b64stream.read(buf, Integer.MAX_VALUE, 1));
+        }
+    }
+
     private void testBase64EmptyInputStream(final int chunkSize) throws Exception {
         final byte[] emptyEncoded = {};
         final byte[] emptyDecoded = {};

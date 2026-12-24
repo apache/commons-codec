@@ -80,6 +80,15 @@ class Base64OutputStreamTest extends AbstractBaseNOutputStreamTest {
         testBase64EmptyOutputStream(BaseNCodec.PEM_CHUNK_SIZE);
     }
 
+    @Test
+    void testWriteOffsetPlusLengthOverflow() throws Exception {
+        try (Base64OutputStream out = new Base64OutputStream(new ByteArrayOutputStream())) {
+            final byte[] buf = new byte[10];
+            assertThrows(IndexOutOfBoundsException.class, () -> out.write(buf, 5, Integer.MAX_VALUE));
+            assertThrows(IndexOutOfBoundsException.class, () -> out.write(buf, Integer.MAX_VALUE, 1));
+        }
+    }
+
     /**
      * Test the Base64OutputStream implementation
      *
