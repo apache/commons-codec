@@ -51,15 +51,15 @@ public class Crypt {
     }
 
     /**
-     * Encrypts a password in a crypt(3) compatible way.
+     * Hashes a password using the algorithm selected by the salt.
+     *
      * <p>
      * If no salt is provided, a random salt and the default algorithm (currently SHA-512) will be used. See {@link #crypt(String, String)} for details.
      * </p>
      *
      * @param keyBytes The plaintext password.
-     * @param salt     The salt, which is used to select the algorithm, see {@link #crypt(String, String)} The salt may be null, in which case the method
-     *                 delegates to {@link Sha2Crypt#sha512Crypt(byte[])}.
-     * @return hash value.
+     * @param salt     The salt or complete hash as described in {@link #crypt(String, String)}, or {@code null} to generate a salt for SHA-512.
+     * @return The complete hash including the salt.
      * @throws IllegalArgumentException Thrown if the salt does not match the allowed pattern.
      * @throws IllegalArgumentException Thrown if a {@link NoSuchAlgorithmException} is caught.
      */
@@ -98,43 +98,46 @@ public class Crypt {
     }
 
     /**
-     * Encrypts a password in a crypt(3) compatible way.
+     * Hashes a password using the algorithm selected by the salt.
+     *
      * <p>
-     * The exact algorithm depends on the format of the salt string:
+     * The lengths below apply to the salt field, excluding the prefix and any {@code rounds=} setting.
      * </p>
      * <ul>
-     * <li>SHA-512 salts start with {@code $6$} and are up to 16 chars long.</li>
-     * <li>SHA-256 salts start with {@code $5$} and are up to 16 chars long</li>
-     * <li>MD5 salts start with {@code $1$} and are up to 8 chars long</li>
-     * <li>DES, the traditional UnixCrypt algorithm is used with only 2 chars</li>
-     * <li>Only the first 8 chars of the passwords are used in the DES algorithm!</li>
+     * <li>SHA-512 uses the {@code $6$} prefix and up to 16 salt characters.</li>
+     * <li>SHA-256 uses the {@code $5$} prefix and up to 16 salt characters.</li>
+     * <li>MD5 uses the {@code $1$} prefix and up to 8 salt characters.</li>
+     * <li>An unprefixed salt selects traditional DES crypt, which uses the first two salt characters and the first eight password bytes.</li>
      * </ul>
+     *
      * <p>
-     * The magic strings {@code "$apr1$"} and {@code "$2a$"} are not recognized by this method as its output should be identical with that of the libc
-     * implementation.
+     * This method does not recognize the prefixes {@code $apr1$} and {@code $2a$}.
      * </p>
+     *
      * <p>
-     * The rest of the salt string is drawn from the set {@code [a-zA-Z0-9./]} and is cut at the maximum length or if a {@code "$"} sign is encountered. It is
-     * therefore valid to enter a complete hash value as salt to for example verify a password with:
+     * For SHA-256 and SHA-512, an optional {@code rounds=N$} setting may immediately follow the prefix, as in {@code $5$rounds=10000$abcd}.
+     * The salt field uses characters from {@code [a-zA-Z0-9./]}. In a prefixed hash, a {@code $} separates the salt field from the hash value.
+     * You can supply a complete hash as the salt to verify a password.
      * </p>
      *
      * <pre>
      * storedPwd.equals(crypt(enteredPwd, storedPwd))
      * </pre>
+     *
      * <p>
-     * For SHA-256 and SHA-512 crypt strings, the stored value can include a {@code rounds=} work factor. Treat a complete crypt string as untrusted input when
-     * verifying passwords. {@link Sha2Crypt} limits caller-supplied work factors to 1,000,000 rounds by default. Applications that deliberately need a higher
-     * limit can set the {@code org.apache.commons.codec.digest.Sha2Crypt.roundsMax} system property, up to the crypt specification maximum, and should apply
-     * their own authentication timeouts and resource controls.
+     * Treat a complete crypt string as untrusted input when verifying passwords. {@link Sha2Crypt} limits caller-supplied work factors to 1,000,000 rounds
+     * by default. Applications that deliberately need a higher limit can set the {@code org.apache.commons.codec.digest.Sha2Crypt.roundsMax} system property,
+     * up to the crypt specification maximum, and should apply their own authentication timeouts and resource controls.
      * </p>
+     *
      * <p>
      * SHA-256 and SHA-512 plaintext is limited to 4096 bytes by default because SHA-crypt has a quadratic input-length step. Applications that deliberately need a
      * higher limit can set the {@code org.apache.commons.codec.digest.Sha2Crypt.keyMax} system property. This property is intended for trusted JVM configuration only.
      * </p>
+     *
      * <p>
-     * The resulting string starts with the marker string ({@code $n$}), where n is the same as the input salt. The salt is then appended, followed by a
-     * {@code "$"} sign. This is followed by the actual hash value. For DES the string only contains the salt and actual hash. The total length is dependent on
-     * the algorithm used:
+     * The result contains the algorithm prefix, the effective round count if specified, the salt, a {@code $} separator, and the hash value.
+     * DES results contain only the salt and hash value. The following lengths assume a maximum-length salt and no explicit round count.
      * </p>
      * <ul>
      * <li>SHA-512: 106 chars</li>
@@ -155,12 +158,12 @@ public class Crypt {
      * equal characters result in different byte values.
      * </p>
      *
-     * @see "The man page of the libc crypt (3) function."
-     * @param key  The plaintext password as entered by the used.
-     * @param salt The real salt value without prefix or "rounds=". The salt may be null, in which case a salt is generated for you using {@link SecureRandom}.
-     * @return The hash value, that is, the encrypted password including the salt string.
+     * @param key  The plaintext password.
+     * @param salt The salt or complete hash in one of the formats above, or {@code null} to generate a salt for SHA-512 using {@link SecureRandom}.
+     * @return The complete hash including the salt.
      * @throws IllegalArgumentException Thrown if the salt does not match the allowed pattern.
      * @throws IllegalArgumentException Thrown if a {@link NoSuchAlgorithmException} is caught.
+     * @see "The man page of the libc crypt (3) function."
      */
     public static String crypt(final String key, final String salt) {
         return crypt(key.getBytes(StandardCharsets.UTF_8), salt);

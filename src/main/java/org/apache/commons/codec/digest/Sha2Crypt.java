@@ -26,7 +26,24 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * SHA2-based Unix crypt implementation.
+ * SHA-256 and SHA-512 implementations of Unix crypt(3).
+ *
+ * <p>
+ * A supplied salt must start with either {@value #SHA256_PREFIX} or {@value #SHA512_PREFIX}. Use {@value #SHA256_PREFIX} for SHA-256 and
+ * {@value #SHA512_PREFIX} for SHA-512. The method you call determines the algorithm and the prefix of the result. To select the algorithm
+ * from the salt prefix, use {@link Crypt#crypt(byte[], String)}.
+ * </p>
+ *
+ * <p>
+ * The prefix may be followed by {@code rounds=N$}, where {@code N} is a decimal round count. For example, {@code $5$abcd} and
+ * {@code $5$rounds=10000$abcd} are valid SHA-256 salts.
+ * </p>
+ *
+ * <p>
+ * The salt field must contain at least one character and consist entirely of characters from {@code [./a-zA-Z0-9]}. Only the first 16 are used.
+ * A complete hash for the same algorithm can be supplied as the salt. Passing {@code null} generates an eight-character salt.
+ * </p>
+ *
  * <p>
  * Based on the C implementation released into the Public Domain by Ulrich Drepper &lt;drepper@redhat.com&gt;
  * http://www.akkadia.org/drepper/SHA-crypt.txt
@@ -85,7 +102,7 @@ public class Sha2Crypt {
     /** The prefixes that can be used to identify this crypt() variant (SHA-512). */
     static final String SHA512_PREFIX = "$6$";
 
-    /** The pattern to match valid salt values. */
+    /** Matches the salt syntax shared by SHA-256 and SHA-512. */
     private static final Pattern SALT_PATTERN = Pattern
             .compile("^\\$([56])\\$(rounds=(\\d+)\\$)?([\\.\\/a-zA-Z0-9]{1,16})[\\.\\/a-zA-Z0-9]*(?:\\$.*)?\\z");
 
@@ -142,18 +159,18 @@ public class Sha2Crypt {
     }
 
     /**
-     * Generates a libc6 crypt() compatible "$5$" hash value.
+     * Generates a SHA-256 hash compatible with crypt(3).
+     *
      * <p>
-     * See {@link Crypt#crypt(String, String)} for details.
+     * See {@link Sha2Crypt} for the salt format, including the optional {@code rounds=} setting.
      * </p>
      *
      * @param keyBytes Plaintext to hash. Each array element is set to {@code 0} before returning.
-     * @param salt     real salt value without prefix or "rounds=". The salt may be null, in which case a salt is generated for you using {@link SecureRandom}.
-     *                 If one does not want to use {@link SecureRandom}, you can pass your own {@link Random} in {@link #sha256Crypt(byte[], String, Random)}.
-     * @return The Complete hash value including salt.
-     * @throws IllegalArgumentException Thrown if {@code keyBytes} exceeds the configured maximum length
-     * @throws IllegalArgumentException Thrown if the salt does not match the allowed pattern.
+     * @param salt     A prefixed salt or complete hash, or {@code null} to generate a salt using {@link SecureRandom}. Use {@value #SHA256_PREFIX} for SHA-256.
+     * @return The complete hash including the prefix and salt.
+     * @throws IllegalArgumentException Thrown if the salt has an invalid prefix or format, or the key length or round count exceeds its limit.
      * @throws IllegalArgumentException Thrown if a {@link NoSuchAlgorithmException} is caught.
+     * @throws NullPointerException     Thrown if {@code keyBytes} is {@code null}.
      */
     public static String sha256Crypt(final byte[] keyBytes, String salt) {
         if (salt == null) {
@@ -163,18 +180,19 @@ public class Sha2Crypt {
     }
 
     /**
-     * Generates a libc6 crypt() compatible "$5$" hash value.
+     * Generates a SHA-256 hash compatible with crypt(3).
+     *
      * <p>
-     * See {@link Crypt#crypt(String, String)} for details.
+     * See {@link Sha2Crypt} for the salt format, including the optional {@code rounds=} setting.
      * </p>
      *
-     * @param keyBytes plaintext to hash. Each array element is set to {@code 0} before returning.
-     * @param salt     real salt value without prefix or "rounds=".
-     * @param random   The instance of {@link Random} to use for generating the salt. Consider using {@link SecureRandom} for more secure salts.
-     * @return The Complete hash value including salt.
-     * @throws IllegalArgumentException Thrown if {@code keyBytes} exceeds the configured maximum length
-     * @throws IllegalArgumentException Thrown if the salt does not match the allowed pattern.
+     * @param keyBytes Plaintext to hash. Each array element is set to {@code 0} before returning.
+     * @param salt     A prefixed salt or complete hash, or {@code null} to generate a salt using {@code random}. Use {@value #SHA256_PREFIX} for SHA-256.
+     * @param random   The random number generator used only when {@code salt} is {@code null}. Consider using {@link SecureRandom} for more secure salts.
+     * @return The complete hash including the prefix and salt.
+     * @throws IllegalArgumentException Thrown if the salt has an invalid prefix or format, or the key length or round count exceeds its limit.
      * @throws IllegalArgumentException Thrown if a {@link NoSuchAlgorithmException} is caught.
+     * @throws NullPointerException     Thrown if {@code keyBytes} is {@code null} or both {@code salt} and {@code random} are {@code null}.
      * @since 1.12
      */
     public static String sha256Crypt(final byte[] keyBytes, String salt, final Random random) {
@@ -194,15 +212,15 @@ public class Sha2Crypt {
      * See {@link Crypt#crypt(String, String)} for details.
      * </p>
      *
-     * @param keyBytes   plaintext to hash. Each array element is set to {@code 0} before returning.
-     * @param salt       real salt value without prefix or {@code "rounds="}; may not be null.
-     * @param saltPrefix either {@code $5$} or {@code $6$}.
-     * @param blocksize  A value that differs between {@code $5$}  and {@code $6$}.
-     * @param algorithm  {@link MessageDigest} algorithm identifier string.
-     * @param maxKeyLen The maximum plaintext (key) length in bytes.
-     * @param maxRounds The maximum number of rounds accepted from a caller-supplied salt string.
-     * @return The Complete hash value including prefix and salt.
-     * @throws IllegalArgumentException Thrown if the given salt is {@code null} or does not match the allowed pattern.
+     * @param keyBytes   Plaintext to hash. Each array element is set to {@code 0} before returning.
+     * @param salt       A non-null prefixed salt or complete hash, optionally including a {@code rounds=} setting.
+     * @param saltPrefix The prefix of the result, {@value #SHA256_PREFIX} or {@value #SHA512_PREFIX}.
+     * @param blocksize  The digest size in bytes.
+     * @param algorithm  The {@link MessageDigest} algorithm name.
+     * @param maxKeyLen  The maximum plaintext length in bytes.
+     * @param maxRounds  The maximum number of rounds accepted from a caller-supplied salt.
+     * @return The complete hash including the prefix and salt.
+     * @throws IllegalArgumentException Thrown if the salt is {@code null} or invalid, the key is too long, or the round count exceeds {@code maxRounds}.
      * @throws IllegalArgumentException Thrown if a {@link NoSuchAlgorithmException} is caught.
      * @see MessageDigestAlgorithms
      */
@@ -610,20 +628,18 @@ public class Sha2Crypt {
     }
 
     /**
-     * Generates a libc6 crypt() compatible "$6$" hash value.
+     * Generates a SHA-512 hash compatible with crypt(3).
      *
      * <p>
-     * See {@link Crypt#crypt(String, String)} for details.
+     * See {@link Sha2Crypt} for the salt format, including the optional {@code rounds=} setting.
      * </p>
      *
      * @param keyBytes Plaintext to hash. Each array element is set to {@code 0} before returning.
-     * @param salt     Real salt value without prefix or "rounds=". The salt may be null, in which case a salt is generated for you using {@link SecureRandom};
-     *                 if you want to use a {@link Random} object other than {@link SecureRandom} then we suggest you provide it using
-     *                 {@link #sha512Crypt(byte[], String, Random)}.
-     * @return Complete hash value including salt.
-     * @throws IllegalArgumentException Thrown if {@code keyBytes} exceeds the configured maximum length
-     * @throws IllegalArgumentException Thrown if the salt does not match the allowed pattern.
+     * @param salt     A prefixed salt or complete hash, or {@code null} to generate a salt using {@link SecureRandom}. Use {@value #SHA512_PREFIX} for SHA-512.
+     * @return The complete hash including the prefix and salt.
+     * @throws IllegalArgumentException Thrown if the salt has an invalid prefix or format, or the key length or round count exceeds its limit.
      * @throws IllegalArgumentException Thrown if a {@link NoSuchAlgorithmException} is caught.
+     * @throws NullPointerException     Thrown if {@code keyBytes} is {@code null}.
      */
     public static String sha512Crypt(final byte[] keyBytes, String salt) {
         if (salt == null) {
@@ -633,18 +649,19 @@ public class Sha2Crypt {
     }
 
     /**
-     * Generates a libc6 crypt() compatible "$6$" hash value.
+     * Generates a SHA-512 hash compatible with crypt(3).
      *
      * <p>
-     * See {@link Crypt#crypt(String, String)} for details.
+     * See {@link Sha2Crypt} for the salt format, including the optional {@code rounds=} setting.
      * </p>
      *
      * @param keyBytes Plaintext to hash. Each array element is set to {@code 0} before returning.
-     * @param salt     Real salt value without prefix or "rounds=". The salt may be null, in which case a salt is generated for you using {@link SecureRandom}.
-     * @param random   The instance of {@link Random} to use for generating the salt. Consider using {@link SecureRandom} for more secure salts.
-     * @return Complete hash value including salt.
-     * @throws IllegalArgumentException Thrown if the salt does not match the allowed pattern.
+     * @param salt     A prefixed salt or complete hash, or {@code null} to generate a salt using {@code random}. Use {@value #SHA512_PREFIX} for SHA-512.
+     * @param random   The random number generator used only when {@code salt} is {@code null}. Consider using {@link SecureRandom} for more secure salts.
+     * @return The complete hash including the prefix and salt.
+     * @throws IllegalArgumentException Thrown if the salt has an invalid prefix or format, or the key length or round count exceeds its limit.
      * @throws IllegalArgumentException Thrown if a {@link NoSuchAlgorithmException} is caught.
+     * @throws NullPointerException     Thrown if {@code keyBytes} is {@code null} or both {@code salt} and {@code random} are {@code null}.
      * @since 1.12
      */
     public static String sha512Crypt(final byte[] keyBytes, String salt, final Random random) {
