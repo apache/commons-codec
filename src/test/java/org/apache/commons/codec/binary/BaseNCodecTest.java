@@ -35,6 +35,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class BaseNCodecTest {
 
@@ -255,11 +256,6 @@ class BaseNCodecTest {
         }
     }
 
-//    @Test
-//    void testGetEncodedLength() {
-//        fail("Not yet implemented");
-//    }
-
     @Test
     void testEnsureBufferSize() {
         final BaseNCodec ncodec = new NoOpBaseNCodec();
@@ -326,6 +322,44 @@ class BaseNCodecTest {
         context.pos = length;
         final int extra = Integer.MAX_VALUE;
         assertThrows(OutOfMemoryError.class, () -> ncodec.ensureBufferSize(extra, context));
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = { 0, 1, 2, 3, 4, 5, 6, 9, 10, 11 })
+    void testGetEncodedLength(final int length) {
+        final byte[] input = new byte[length];
+        final Base32 base32 = Base32.builder().setLineLength(16).get();
+        final Base64 base64 = Base64.builder().setLineLength(8).setLineSeparator((byte) '\n').get();
+        assertEquals(base32.encode(input).length, base32.getEncodedLength(input));
+        assertEquals(base64.encode(input).length, base64.getEncodedLength(input));
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = { Integer.MAX_VALUE - 4, Integer.MAX_VALUE - 3, Integer.MAX_VALUE - 2, Integer.MAX_VALUE - 1, Integer.MAX_VALUE })
+    void testGetEncodedLengthLargeBase32Inputs(final int length) {
+        final long blocks = length / 5 + (length % 5 == 0 ? 0 : 1);
+        assertEquals(blocks * 8, new Base32().getEncodedLengthWithPadding(length));
+        assertEquals(blocks * 10, Base32.builder().setLineLength(8).get().getEncodedLengthWithPadding(length));
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = { Integer.MAX_VALUE - 3, Integer.MAX_VALUE - 2, Integer.MAX_VALUE - 1, Integer.MAX_VALUE })
+    void testGetEncodedLengthLargeBase64Inputs(final int length) {
+        final long blocks = length / 3 + (length % 3 == 0 ? 0 : 1);
+        assertEquals(blocks * 4, new Base64().getEncodedLengthWithPadding(length));
+        assertEquals(blocks * 6, Base64.builder().setLineLength(4).get().getEncodedLengthWithPadding(length));
+    }
+
+    @Test
+    void testGetEncodedLengthNull() {
+        assertThrows(NullPointerException.class, () -> new Base32().getEncodedLength(null));
+        assertThrows(NullPointerException.class, () -> new Base64().getEncodedLength(null));
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = { Integer.MIN_VALUE, -1 })
+    void testGetEncodedLengthWithPaddingNegative(final int length) {
+        assertThrows(IllegalArgumentException.class, () -> new Base32().getEncodedLengthWithPadding(length));
     }
 
     //

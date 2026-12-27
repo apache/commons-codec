@@ -491,9 +491,9 @@ public abstract class BaseNCodec implements BinaryEncoder, BinaryDecoder {
     }
 
     /**
-     * Validates a nonnegative block size for codec builders and the builder-based codec constructor.
+     * Validates a nonnegative size.
      *
-     * @param value The encoded or unencoded block size to validate, in bytes; zero is allowed.
+     * @param value The size to validate in bytes.
      * @return The validated value, unchanged.
      * @throws IllegalArgumentException Thrown if {@code value} is negative.
      */
@@ -581,10 +581,10 @@ public abstract class BaseNCodec implements BinaryEncoder, BinaryDecoder {
     /** Pad byte. Instance variable just in case it needs to vary later. */
     protected final byte pad;
 
-    /** Number of bytes in each full block of unencoded data, for example 4 for Base64 and 5 for Base32 */
+    /** Number of bytes in each full block of unencoded data, for example 3 for Base64 and 5 for Base32. */
     private final int unencodedBlockSize;
 
-    /** Number of bytes in each full block of encoded data, for example 3 for Base64 and 8 for Base32 */
+    /** Number of bytes in each full block of encoded data, for example 4 for Base64 and 8 for Base32. */
     private final int encodedBlockSize;
 
     /**
@@ -955,20 +955,37 @@ public abstract class BaseNCodec implements BinaryEncoder, BinaryDecoder {
     }
 
     /**
-     * Gets the amount of space needed to encode the supplied array.
+     * Gets the number of bytes needed to encode the supplied array.
      *
-     * @param array byte[] array which will later be encoded.
-     * @return amount of space needed to encode the supplied array. Returns a long since a max-len array will require &gt; Integer.MAX_VALUE.
+     * <p>
+     * This implementation counts a full encoded block for a partial input block, so it can overestimate the length when the encoder omits padding.
+     * When chunking is enabled, it counts a separator after each line, including a final partial line.
+     * </p>
+     *
+     * @param array The input array.
+     * @return The encoded length in bytes, which can exceed {@link Integer#MAX_VALUE}.
+     * @throws NullPointerException Thrown if {@code array} is {@code null}.
      */
     public long getEncodedLength(final byte[] array) {
-        // Calculate non-chunked size - rounded up to allow for padding
-        // cast to long is needed to avoid possibility of overflow
-        long len = (array.length + unencodedBlockSize - 1) / unencodedBlockSize * (long) encodedBlockSize;
-        if (lineLength > 0) { // We're using chunking
-            // Round up to nearest multiple
-            len += (len + lineLength - 1) / lineLength * chunkSeparatorLength;
+        return getEncodedLengthWithPadding(array.length);
+    }
+
+    /**
+     * Gets the encoded length for a given input size, including padding and line separators.
+     *
+     * @param inputLength The number of input bytes.
+     * @return The padded encoded length in bytes.
+     * @throws IllegalArgumentException Thrown if {@code inputLength} is negative.
+     */
+    long getEncodedLengthWithPadding(final int inputLength) {
+        final long length = gte0(inputLength);
+        final long blocks = (length + unencodedBlockSize - 1) / unencodedBlockSize;
+        final long encodedLength = blocks * encodedBlockSize;
+        if (lineLength > 0) {
+            final long lines = (encodedLength + lineLength - 1) / lineLength;
+            return encodedLength + lines * chunkSeparatorLength;
         }
-        return len;
+        return encodedLength;
     }
 
     /**
