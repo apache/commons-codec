@@ -17,6 +17,7 @@
 
 package org.apache.commons.codec.binary;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -28,6 +29,8 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import org.apache.commons.codec.binary.BaseNCodec.Context;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 
 class BaseNCodecTest {
 
@@ -173,6 +176,37 @@ class BaseNCodecTest {
         assertTrue(text.contains("5"));
         assertTrue(text.contains("42"));
         assertTrue(text.contains("981"));
+    }
+
+    /**
+     * Tests that zero-length input preserves buffered output and partial input at every split of an encoded message.
+     *
+     * @param name    The codec configuration.
+     * @param decoder The codec to test.
+     */
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("org.apache.commons.codec.binary.BaseNCodecInputStreamTest#codecs")
+    void testDecodeZeroLengthPreservesState(final String name, final BaseNCodec decoder) {
+        final byte[] expected = StringUtils.getBytesUsAscii("Hello World");
+        final byte[] encoded = decoder.encode(expected);
+        final byte[][] buffers = { encoded, BaseNCodec.EMPTY_BYTE_ARRAY };
+        for (int split = 0; split <= encoded.length; split++) {
+            final String message = name + " at split " + split;
+            final Context context = new Context();
+            decoder.decode(encoded, 0, split, context);
+            final int available = decoder.available(context);
+            final boolean eof = context.eof;
+            for (final byte[] buffer : buffers) {
+                decoder.decode(buffer, 0, 0, context);
+                assertEquals(available, decoder.available(context), message);
+                assertEquals(eof, context.eof, message);
+            }
+            decoder.decode(encoded, split, encoded.length - split, context);
+            decoder.decode(encoded, 0, BaseNCodec.EOF, context);
+            final byte[] actual = new byte[decoder.available(context)];
+            assertEquals(expected.length, decoder.readResults(actual, 0, actual.length, context), message);
+            assertArrayEquals(expected, actual, message);
+        }
     }
 
 //    @Test
