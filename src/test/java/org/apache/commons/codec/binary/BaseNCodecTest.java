@@ -22,9 +22,13 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertThrowsExactly;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
+
+import java.util.Arrays;
 
 import org.apache.commons.codec.binary.BaseNCodec.Context;
 import org.junit.jupiter.api.BeforeEach;
@@ -206,6 +210,48 @@ class BaseNCodecTest {
             final byte[] actual = new byte[decoder.available(context)];
             assertEquals(expected.length, decoder.readResults(actual, 0, actual.length, context), message);
             assertArrayEquals(expected, actual, message);
+        }
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("org.apache.commons.codec.binary.BaseNCodecInputStreamTest#codecs")
+    void testEncodeInvalidRange(final String name, final BaseNCodec encoder) {
+        final byte[] data = { 1, 2, 3 };
+        assertThrowsExactly(IndexOutOfBoundsException.class, () -> encoder.encode(data, -1, 0));
+        assertThrowsExactly(IndexOutOfBoundsException.class, () -> encoder.encode(data, 0, -1));
+        assertThrowsExactly(IndexOutOfBoundsException.class, () -> encoder.encode(data, 0, Integer.MIN_VALUE));
+        assertThrowsExactly(IndexOutOfBoundsException.class, () -> encoder.encode(data, data.length + 1, 0));
+        assertThrowsExactly(IndexOutOfBoundsException.class, () -> encoder.encode(data, data.length, 1));
+        assertThrowsExactly(IndexOutOfBoundsException.class, () -> encoder.encode(data, 1, data.length));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("org.apache.commons.codec.binary.BaseNCodecInputStreamTest#codecs")
+    void testEncodeNullAndEmptyArrays(final String name, final BaseNCodec encoder) {
+        final byte[] empty = {};
+        assertNull(encoder.encode(null));
+        assertNull(encoder.encode(null, 0, 1));
+        assertSame(empty, encoder.encode(empty));
+        assertSame(empty, encoder.encode(empty, 0, 1));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("org.apache.commons.codec.binary.BaseNCodecInputStreamTest#codecs")
+    void testEncodeOffsetPlusLengthOverflow(final String name, final BaseNCodec encoder) {
+        final byte[] data = { 1, 2, 3 };
+        assertThrowsExactly(IndexOutOfBoundsException.class, () -> encoder.encode(data, Integer.MAX_VALUE, 1));
+        assertThrowsExactly(IndexOutOfBoundsException.class, () -> encoder.encode(data, 1, Integer.MAX_VALUE));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("org.apache.commons.codec.binary.BaseNCodecInputStreamTest#codecs")
+    void testEncodeValidRanges(final String name, final BaseNCodec encoder) {
+        final byte[] data = StringUtils.getBytesUsAscii("Hello World");
+        for (int offset = 0; offset <= data.length; offset++) {
+            for (int end = offset; end <= data.length; end++) {
+                final byte[] expected = encoder.encode(Arrays.copyOfRange(data, offset, end));
+                assertArrayEquals(expected, encoder.encode(data, offset, end - offset), name + ", offset=" + offset + ", end=" + end);
+            }
         }
     }
 

@@ -797,11 +797,11 @@ public abstract class BaseNCodec implements BinaryEncoder, BinaryDecoder {
     }
 
     /**
-     * Encodes a byte[] containing binary data, into a byte[] containing characters in the alphabet.
+     * Encodes the entire byte array using this Base-N codec.
      *
-     * @param array A byte array containing binary data.
-     * @return A byte array containing only the base N alphabetic character data.
-     * @throws IllegalArgumentException Thrown when a problem is detected processing data.
+     * @param array The binary data to encode, or {@code null}.
+     * @return The encoded bytes, or {@code array} itself if it is {@code null} or empty.
+     * @throws IllegalArgumentException Thrown if this codec cannot encode the input.
      */
     @Override
     public byte[] encode(final byte[] array) {
@@ -812,18 +812,28 @@ public abstract class BaseNCodec implements BinaryEncoder, BinaryDecoder {
     }
 
     /**
-     * Encodes a byte[] containing binary data, into a byte[] containing characters in the alphabet.
+     * Encodes {@code length} bytes from {@code array} starting at {@code offset}.
      *
-     * @param array  A byte array containing binary data.
-     * @param offset initial offset of the subarray.
-     * @param length length of the subarray.
-     * @return A byte array containing only the base N alphabetic character data.
-     * @throws IllegalArgumentException Thrown when a problem is detected processing data.
+     * <p>
+     * If {@code array} is {@code null} or empty, this method returns it unchanged without validating {@code offset} or {@code length}.
+     * For a nonempty array, a length of zero is valid at any offset from {@code 0} through {@code array.length} and produces an empty array.
+     * </p>
+     *
+     * @param array  The binary data to encode, or {@code null}.
+     * @param offset The starting offset in {@code array}.
+     * @param length The number of bytes to encode.
+     * @return The encoded bytes, or {@code array} itself if it is {@code null} or empty.
+     * @throws IndexOutOfBoundsException Thrown for a nonempty array if {@code offset} or {@code length} is negative or if {@code length} exceeds
+     *                                   {@code array.length - offset}.
+     * @throws IllegalArgumentException  Thrown if this codec cannot encode the requested bytes.
      * @since 1.11
      */
     public byte[] encode(final byte[] array, final int offset, final int length) {
         if (BinaryCodec.isEmpty(array)) {
             return array;
+        }
+        if (offset < 0 || length < 0 || offset > array.length - length) {
+            throw new IndexOutOfBoundsException();
         }
         final Context context = new Context();
         encode(array, offset, length, context);

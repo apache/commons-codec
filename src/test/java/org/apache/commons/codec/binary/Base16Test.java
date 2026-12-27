@@ -22,6 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertThrowsExactly;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.charset.Charset;
@@ -120,7 +121,10 @@ class Base16Test {
     @Test
     void testCheckEncodeLengthBounds() {
         final Base16 base16 = new Base16();
-        assertThrows(IllegalArgumentException.class, () -> base16.encode(new byte[10], 0, 1 << 30));
+        final byte[] data = new byte[10];
+        assertThrowsExactly(IndexOutOfBoundsException.class, () -> base16.encode(data, 0, 1 << 30));
+        // Exercise the encoded size check without allocating a 1 GiB input array.
+        assertThrows(IllegalArgumentException.class, () -> base16.encode(data, 0, 1 << 30, new BaseNCodec.Context()));
     }
 
     /**
