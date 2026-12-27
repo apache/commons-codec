@@ -51,6 +51,12 @@ public class Base16 extends BaseNCodec {
      * Builds {@link Base16} instances.
      *
      * <p>
+     * Base16 always encodes each input byte as two digits. The inherited {@link #setLineLength(int)}, {@link #setLineSeparator(byte...)}, and
+     * {@link #setPadding(byte)} settings have no effect on the encoded bytes or the length reported by {@link Base16#getEncodedLength(byte[])}.
+     * See <a href="https://datatracker.ietf.org/doc/html/rfc4648#section-3.1">RFC 4648, Section 3.1, Line Feeds in Encoded Data</a>.
+     * </p>
+     *
+     * <p>
      * Use {@link #setDecodeTable(byte[])} to customize decoding without changing the encode table. Each unsigned input byte indexes the table.
      * Values from 0 through 15 represent hexadecimal digits. A value of -1 or an index outside the table marks an invalid input byte.
      * Multiple input bytes may map to the same digit. An empty table rejects every input byte.
@@ -346,6 +352,24 @@ public class Base16 extends BaseNCodec {
             buffer[context.pos++] = encodeTable[high];
             buffer[context.pos++] = encodeTable[low];
         }
+    }
+
+    /**
+     * Gets the number of bytes needed to encode the given array in Base16.
+     *
+     * <p>
+     * Each input byte produces two output bytes without padding or line separators. This method can report lengths greater than
+     * {@link Integer#MAX_VALUE} without allocating the encoded array.
+     * </p>
+     *
+     * @param array The input array, used only for its length.
+     * @return Twice the length of the input array.
+     * @throws NullPointerException Thrown if {@code array} is {@code null}.
+     * @since 1.23.1
+     */
+    @Override
+    public long getEncodedLength(final byte[] array) {
+        return (long) array.length * BYTES_PER_ENCODED_BLOCK;
     }
 
     /**

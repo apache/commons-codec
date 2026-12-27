@@ -78,6 +78,7 @@ The <action> type attribute can be add,update,fix,remove.
       <action type="fix" dev="ggregory" due-to="Gary Gregory">Validate array ranges in Hex.encodeHex() and Hex.decodeHex() before writing and prevent integer overflow when calculating the encoded length.</action>
       <action type="fix" dev="ggregory" due-to="Aditya060806">Reject negative values in Base64.encodeInteger(BigInteger) with IllegalArgumentException (#467).</action>
       <action type="fix" dev="ggregory" due-to="Gary Gregory">Reject entries outside the range -1 to 15 in Base16.Builder.setDecodeTable(byte[]) and restore the decode table for the current alphabet when passed null.</action>
+      <action type="fix" dev="ggregory" due-to="Gary Gregory">Stop Base16.getEncodedLength(byte[]) from counting line separators that the encoder never writes.</action>
       <!-- ADD -->
       <!-- UPDATE -->
       <action type="update" dev="ggregory" due-to="Gary Gregory">Bump org.apache.commons:commons-parent from 105 to 108.</action>

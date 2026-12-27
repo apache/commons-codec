@@ -59,6 +59,16 @@ class Base16Test {
                 Arguments.of(Base16.builder().setEncodeTable(custom), new byte[] { (byte) 0x80, (byte) 0xff }));
     }
 
+    static Stream<Arguments> encodedLengthCases() {
+        return Stream.of(
+                Arguments.of("default", new Base16()),
+                Arguments.of("empty separator", Base16.builder().setLineLength(4).get()),
+                Arguments.of("LF", Base16.builder().setLineLength(2).setLineSeparator((byte) '\n').get()),
+                Arguments.of("lower-case, CRLF", Base16.builder().setLowerCase(true).setLineLength(4).setLineSeparator(BaseNCodec.getChunkSeparator()).get()),
+                Arguments.of("custom alphabet with odd line length", Base16.builder().setEncodeTable("ABCDEFGHIJKLMNOP".getBytes(StandardCharsets.US_ASCII))
+                        .setLineLength(5).setLineSeparator((byte[]) null).setPadding((byte) '.').get()));
+    }
+
     private final Random random = new Random();
 
     /**
@@ -405,6 +415,23 @@ class Base16Test {
             final byte[] data2 = new Base16().decode(enc);
             assertArrayEquals(data, data2, toString(data) + " equals " + toString(data2));
         }
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("encodedLengthCases")
+    void testGetEncodedLength(final String name, final Base16 codec) {
+        for (final int length : new int[] { 0, 1, 2, 3, 4, 5, 4097 }) {
+            final byte[] input = new byte[length];
+            Arrays.fill(input, (byte) 0xab);
+            final long encodedLength = codec.getEncodedLength(input);
+            assertEquals(2L * length, encodedLength);
+            assertEquals(codec.encode(input).length, encodedLength);
+        }
+    }
+
+    @Test
+    void testGetEncodedLengthNull() {
+        assertThrows(NullPointerException.class, () -> new Base16().getEncodedLength(null));
     }
 
     @Test
