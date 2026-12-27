@@ -438,6 +438,7 @@ class Base64Test {
             "128, gA==",
             "255, /w==",
             "256, AQA=",
+            "65537, AQAB", // RFC 3275, Section 4.4.2.2.
             "18446744073709551616, AQAAAAAAAAAA"
     })
     void testCodeIntegerEdgeCases(final BigInteger value, final String expected) {

@@ -536,22 +536,30 @@ public abstract class BaseNCodec implements BinaryEncoder, BinaryDecoder {
     }
 
     /**
-     * Returns a byte-array representation of a {@code BigInteger} without sign bit.
+     * Converts a nonnegative integer to its minimal unsigned, big-endian byte representation.
+     *
      * <p>
-     * The value {@link BigInteger#ZERO} maps to an empty array.
+     * This method omits the leading zero byte that {@link BigInteger#toByteArray()} adds when the high bit of a positive integer's magnitude is set.
+     * {@link BigInteger#ZERO} maps to an empty array.
      * </p>
      *
-     * @param value {@code BigInteger} to be converted.
-     * @return A byte array representation of the BigInteger parameter.
+     * @param bigInteger The nonnegative integer to convert.
+     * @return The unsigned magnitude without leading zero bytes.
+     * @throws NullPointerException     Thrown if {@code bigInteger} is {@code null}.
+     * @throws IllegalArgumentException Thrown if {@code bigInteger} is negative.
+     * @see <a href="https://datatracker.ietf.org/doc/html/rfc3275#section-4.0.1">RFC 3275, Section 4.0.1, The ds:CryptoBinary Simple Type</a>
+     * @see <a href="https://datatracker.ietf.org/doc/html/rfc8017#section-4.1">RFC 8017, Section 4.1, Integer-to-Octet-String Primitive (I2OSP)</a>
      */
-    static byte[] toUnsignedBytes(final BigInteger value) {
-        byte[] unsigned = value.equals(BigInteger.ZERO) ? EMPTY_BYTE_ARRAY : value.toByteArray();
-        if (unsigned.length > 0 && unsigned[0] == 0) {
-            final byte[] tmp = new byte[unsigned.length - 1];
-            System.arraycopy(unsigned, 1, tmp, 0, tmp.length);
-            unsigned = tmp;
+    static byte[] toUnsignedBytes(final BigInteger bigInteger) {
+        final int signum = Objects.requireNonNull(bigInteger, "bigInteger").signum();
+        if (signum < 0) {
+            throw new IllegalArgumentException("bigInteger must not be negative.");
         }
-        return unsigned;
+        if (signum == 0) {
+            return EMPTY_BYTE_ARRAY;
+        }
+        final byte[] bytes = bigInteger.toByteArray();
+        return bytes[0] == 0 ? Arrays.copyOfRange(bytes, 1, bytes.length) : bytes;
     }
 
     /**

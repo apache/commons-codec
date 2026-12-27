@@ -19,7 +19,6 @@ package org.apache.commons.codec.binary;
 
 import java.math.BigInteger;
 import java.util.Arrays;
-import java.util.Objects;
 
 import org.apache.commons.codec.CodecPolicy;
 
@@ -651,6 +650,8 @@ public class Base64 extends BaseNCodec {
      * @throws NullPointerException Thrown if {@code array} is {@code null}.
      * @since 1.4
      * @see #encodeInteger(BigInteger)
+     * @see <a href="https://datatracker.ietf.org/doc/html/rfc3275#section-4.0.1">RFC 3275, Section 4.0.1, The ds:CryptoBinary Simple Type</a>
+     * @see <a href="https://datatracker.ietf.org/doc/html/rfc8017#section-4.2">RFC 8017, Section 4.2, Octet-String-to-Integer Primitive (OS2IP)</a>
      * @see <a href="https://www.w3.org/TR/xmldsig-core1/#sec-CryptoBinary">XML Signature 1.1, Section 4.1, The ds:CryptoBinary Simple Type</a>
      */
     public static BigInteger decodeInteger(final byte[] array) {
@@ -782,13 +783,11 @@ public class Base64 extends BaseNCodec {
      * @throws IllegalArgumentException Thrown if {@code bigInteger} is negative.
      * @since 1.4
      * @see #decodeInteger(byte[])
+     * @see <a href="https://datatracker.ietf.org/doc/html/rfc3275#section-4.0.1">RFC 3275, Section 4.0.1, The ds:CryptoBinary Simple Type</a>
+     * @see <a href="https://datatracker.ietf.org/doc/html/rfc8017#section-4.1">RFC 8017, Section 4.1, Integer-to-Octet-String Primitive (I2OSP)</a>
      * @see <a href="https://www.w3.org/TR/xmldsig-core1/#sec-CryptoBinary">XML Signature 1.1, Section 4.1, The ds:CryptoBinary Simple Type</a>
      */
     public static byte[] encodeInteger(final BigInteger bigInteger) {
-        Objects.requireNonNull(bigInteger, "bigInteger");
-        if (bigInteger.signum() < 0) {
-            throw new IllegalArgumentException("bigInteger must not be negative.");
-        }
         return encodeBase64(toUnsignedBytes(bigInteger), false);
     }
 
