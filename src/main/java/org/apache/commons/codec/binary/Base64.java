@@ -768,10 +768,14 @@ public class Base64 extends BaseNCodec {
      * @param bigInteger A BigInteger.
      * @return A byte array containing base64 character data.
      * @throws NullPointerException Thrown if null is passed in.
+     * @throws IllegalArgumentException Thrown if a negative BigInteger is passed in.
      * @since 1.4
      */
     public static byte[] encodeInteger(final BigInteger bigInteger) {
         Objects.requireNonNull(bigInteger, "bigInteger");
+        if (bigInteger.signum() < 0) {
+            throw new IllegalArgumentException("bigInteger must not be negative: " + bigInteger);
+        }
         return encodeBase64(toUnsignedBytes(bigInteger), false);
     }
 

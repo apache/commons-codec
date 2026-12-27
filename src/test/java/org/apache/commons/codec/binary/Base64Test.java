@@ -431,7 +431,10 @@ class Base64Test {
 
     @Test
     void testCodeIntegerEdgeCases() {
-        // TODO
+        assertThrows(IllegalArgumentException.class, () -> Base64.encodeInteger(BigInteger.valueOf(-1)),
+            "Exception not thrown when passing in -1 to encodeInteger(BigInteger)");
+        assertThrows(IllegalArgumentException.class, () -> Base64.encodeInteger(BigInteger.valueOf(-256)),
+            "Exception not thrown when passing in -256 to encodeInteger(BigInteger)");
     }
 
     @Test
