@@ -244,9 +244,12 @@ public class Base16 extends BaseNCodec {
             return;
         }
         final int dataLen = Math.min(data.length - offset, length);
+        if (dataLen <= 0) {
+            return;
+        }
         final int availableChars = (context.ibitWorkArea != 0 ? 1 : 0) + dataLen;
         // small optimization to short-cut the rest of this method when it is fed byte-by-byte
-        if (availableChars == 1 && availableChars == dataLen) {
+        if (availableChars == 1) {
             // store 1/2 byte for next invocation of decode, we offset by +1 as empty-value is 0
             context.ibitWorkArea = decodeOctet(data[offset]) + 1;
             return;

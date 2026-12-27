@@ -293,6 +293,30 @@ class Base16InputStreamTest {
     }
 
     /**
+     * Tests that a zero-byte read between two hex digits does not cause the decoder to consume the first digit twice.
+     *
+     * @throws IOException Thrown if reading fails.
+     */
+    @Test
+    void testReadAfterZeroByteRead() throws IOException {
+        final InputStream source = new ByteArrayInputStream(new byte[] { '4', '1' }) {
+            private int readCalls;
+
+            @Override
+            public synchronized int read(final byte[] buffer, final int offset, final int length) {
+                if (++readCalls == 2) {
+                    return 0;
+                }
+                return super.read(buffer, offset, Math.min(1, length));
+            }
+        };
+        try (Base16InputStream in = new Base16InputStream(source)) {
+            assertEquals(0x41, in.read());
+            assertEquals(BaseNCodec.EOF, in.read());
+        }
+    }
+
+    /**
      * Tests read with null.
      *
      * @throws IOException Thrown for some failure scenarios.

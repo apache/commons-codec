@@ -236,6 +236,50 @@ class Base16Test {
         assertEquals((byte) 0xEF, context.buffer[0]);
     }
 
+    @Test
+    void testDecodeZeroLengthBeforeStrictEof() {
+        final Base16 base16 = Base16.builder().setDecodingPolicy(CodecPolicy.STRICT).get();
+        final BaseNCodec.Context context = new BaseNCodec.Context();
+        final byte[] data = { '4' };
+        base16.decode(data, 0, data.length, context);
+        base16.decode(data, data.length, 0, context);
+        assertFalse(context.eof);
+        assertEquals(0, base16.available(context));
+        assertThrows(IllegalArgumentException.class, () -> base16.decode(data, 0, BaseNCodec.EOF, context));
+    }
+
+    @Test
+    void testDecodeZeroLengthWithBufferedNibble() {
+        final Base16 base16 = new Base16();
+        final BaseNCodec.Context context = new BaseNCodec.Context();
+        base16.decode(new byte[] { '4' }, 0, 1, context);
+        base16.decode(BaseNCodec.EMPTY_BYTE_ARRAY, 0, 0, context);
+        assertEquals(0, base16.available(context));
+        base16.decode(new byte[] { '1' }, 0, 1, context);
+        base16.decode(BaseNCodec.EMPTY_BYTE_ARRAY, 0, BaseNCodec.EOF, context);
+        final byte[] out = new byte[base16.available(context)];
+        assertEquals(1, base16.readResults(out, 0, out.length, context));
+        assertArrayEquals(new byte[] { 0x41 }, out);
+    }
+
+    @Test
+    void testDecodeZeroLengthWithReusedBuffer() {
+        final Base16 base16 = new Base16();
+        final BaseNCodec.Context context = new BaseNCodec.Context();
+        final byte[] buffer = { '4' };
+        base16.decode(buffer, 0, 1, context);
+        base16.decode(buffer, 0, 0, context);
+        base16.decode(buffer, 0, 0, context);
+        assertEquals(0, base16.available(context));
+
+        buffer[0] = '1';
+        base16.decode(buffer, 0, 1, context);
+        base16.decode(buffer, 0, BaseNCodec.EOF, context);
+        final byte[] out = new byte[base16.available(context)];
+        assertEquals(1, base16.readResults(out, 0, out.length, context));
+        assertArrayEquals(new byte[] { 0x41 }, out);
+    }
+
     /**
      * Test encode and decode of empty byte array.
      */

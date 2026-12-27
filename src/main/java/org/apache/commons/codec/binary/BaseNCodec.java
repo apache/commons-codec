@@ -747,7 +747,8 @@ public abstract class BaseNCodec implements BinaryEncoder, BinaryDecoder {
      *
      * @param array   A byte array containing Base-N character data.
      * @param offset  The zero-based index of the first input byte to decode.
-     * @param length  The number of input bytes to decode, or {@link #EOF} to finish decoding and process any buffered input.
+     * @param length  The number of input bytes to decode, or {@link #EOF} to finish decoding and process any buffered input. A length of zero preserves the
+     *                decoding state and produces no output.
      * @param context The mutable decoding state and output buffer used by the byte-array methods and I/O streams. Use a new context for each operation,
      *                reuse it across input chunks and the final EOF call, and retrieve buffered output with {@link #readResults(byte[], int, int, Context)}.
      * @throws IllegalArgumentException Thrown when a problem is detected processing data.
