@@ -16,6 +16,7 @@
  */
 package org.apache.commons.codec.digest;
 
+import java.util.Objects;
 import java.util.zip.Checksum;
 
 /**
@@ -598,8 +599,25 @@ public class PureJavaCrc32 implements Checksum {
         crc = 0xffffffff;
     }
 
+    /**
+     * Updates this checksum with {@code len} bytes from {@code b} starting at {@code offset}.
+     *
+     * <p>
+     * An invalid range leaves the checksum unchanged.
+     * </p>
+     *
+     * @param b      The input array.
+     * @param offset The starting offset in {@code b}.
+     * @param len    The number of bytes to process.
+     * @throws NullPointerException           Thrown if {@code b} is {@code null}.
+     * @throws ArrayIndexOutOfBoundsException Thrown if {@code offset} or {@code len} is negative, or if {@code len} exceeds {@code b.length - offset}.
+     */
     @Override
     public void update(final byte[] b, final int offset, final int len) {
+      Objects.requireNonNull(b, "b");
+      if (offset < 0 || len < 0 || offset > b.length - len) {
+        throw new ArrayIndexOutOfBoundsException();
+      }
       int localCrc = crc;
       final int remainder = len & 0x7;
       int i = offset;

@@ -19,6 +19,7 @@ package org.apache.commons.codec.digest;
 
 import static java.lang.Integer.rotateLeft;
 
+import java.util.Objects;
 import java.util.zip.Checksum;
 
 /**
@@ -153,10 +154,27 @@ public class XXHash32 implements Checksum {
         stateUpdated = false;
     }
 
+    /**
+     * Updates this checksum with {@code len} bytes from {@code b} starting at {@code off}.
+     *
+     * <p>
+     * If {@code len} is zero or negative, this method returns without checking the other arguments. Ignored and rejected updates leave the checksum unchanged.
+     * </p>
+     *
+     * @param b   The input array.
+     * @param off The starting offset in {@code b}.
+     * @param len The number of bytes to process.
+     * @throws NullPointerException           Thrown if {@code len} is positive and {@code b} is {@code null}.
+     * @throws ArrayIndexOutOfBoundsException Thrown if {@code len} is positive and the requested range extends outside {@code b}.
+     */
     @Override
     public void update(final byte[] b, int off, final int len) {
         if (len <= 0) {
             return;
+        }
+        Objects.requireNonNull(b, "b");
+        if (off < 0 || off > b.length - len) {
+            throw new ArrayIndexOutOfBoundsException();
         }
         totalLen += len;
         final int end = off + len;

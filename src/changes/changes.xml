@@ -73,6 +73,7 @@ The <action> type attribute can be add,update,fix,remove.
       <action type="fix" dev="ggregory" due-to="w15115">Md5Crypt.md5Crypt() validates both prefix delimiters for supplied and generated salts and matches custom prefixes literally (#465).</action>
       <action type="fix" dev="ggregory" due-to="Gary Gregory, sebb, Felix Kaser" issue="CODEC-182">Clarify the Javadoc for salt prefixes, optional rounds, and complete hashes in Sha2Crypt and Crypt (#301).</action>
       <action type="fix" dev="ggregory" due-to="w15115">Prevent integer overflow in BaseNCodecInputStream.read() and BaseNCodecOutputStream.write() array bounds checks (#466).</action>
+      <action type="fix" dev="ggregory" due-to="Gary Gregory">Validate array ranges in Crc16, PureJavaCrc32, and XXHash32 before computing end indexes to prevent integer overflow and partial checksum updates.</action>
       <!-- ADD -->
       <!-- UPDATE -->
       <action type="update" dev="ggregory" due-to="Gary Gregory">Bump org.apache.commons:commons-parent from 105 to 108.</action>

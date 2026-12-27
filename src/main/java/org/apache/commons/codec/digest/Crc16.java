@@ -22,23 +22,21 @@ import java.util.function.Supplier;
 import java.util.zip.Checksum;
 
 /**
- * CRC-16 checksum implementations you can customize with a table and init value.
+ * Computes a CRC-16 checksum with a configurable lookup table and initial value.
+ *
  * <p>
- * Since there are so many CRC-16 variants, we do not pick a default.
- * </p>
- * <p>
- * For example, to create a create a custom variant of CRC16-MODBUS with an init value of {@code 0x0000}, use:
+ * There is no default CRC-16 variant. The following example uses the CRC-16/MODBUS table with a custom initial value of {@code 0x0000}.
  * </p>
  *
  * <pre>
- * Checksum crc16 = CRC16.builder().setTable(CRC16.getModbusTable()).setInit(0x0000).get();
+ * Checksum crc16 = Crc16.builder().setTable(Crc16.getModbusTable()).setInit(0x0000).get();
  * </pre>
  *
+ * @since 1.20.0
  * @see <a href="https://en.wikipedia.org/wiki/Cyclic_redundancy_check">Cyclic redundancy check</a>
  * @see <a href="https://reveng.sourceforge.io/crc-catalogue/16.htm">Catalogue of parametrised CRC algorithms with 16 bits</a>
  * @see <a href="https://www.lammertbies.nl/comm/info/crc-calculation">On-line CRC calculation and free library</a>
  * @see <a href="https://crccalc.com/?crc=123456789&method=&datatype=ascii&outtype=hex">crccalc</a>
- * @since 1.20.0
  */
 public final class Crc16 implements Checksum {
 
@@ -562,8 +560,25 @@ public final class Crc16 implements Checksum {
         return String.format("%s [init=0x%04X, crc=0x%04X, xorOut=0x%04X, crc^xorOut=0x%04X]", getClass().getSimpleName(), init, crc, xorOut, getValue());
     }
 
+    /**
+     * Updates this checksum with {@code len} bytes from {@code b} starting at {@code off}.
+     *
+     * <p>
+     * An invalid range leaves the checksum unchanged.
+     * </p>
+     *
+     * @param b   The input array.
+     * @param off The starting offset in {@code b}.
+     * @param len The number of bytes to process.
+     * @throws NullPointerException           Thrown if {@code b} is {@code null}.
+     * @throws ArrayIndexOutOfBoundsException Thrown if {@code off} or {@code len} is negative, or if {@code len} exceeds {@code b.length - off}.
+     */
     @Override
     public void update(final byte[] b, final int off, final int len) {
+        Objects.requireNonNull(b, "b");
+        if (off < 0 || len < 0 || off > b.length - len) {
+            throw new ArrayIndexOutOfBoundsException();
+        }
         final int end = len + off;
         for (int i = off; i < end; i++) {
             update(b[i]);
