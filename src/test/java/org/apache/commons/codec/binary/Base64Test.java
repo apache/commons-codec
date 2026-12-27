@@ -21,6 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
@@ -135,6 +136,18 @@ class Base64Test {
                 assertArrayEquals(encoded, codec.encode(decoded));
             }
         }
+    }
+
+    static Stream<Arguments> encodedLengthCases() {
+        final byte[] custom = STANDARD_ENCODE_TABLE.clone();
+        custom[0] = '.';
+        return Stream.of(
+                Arguments.of("standard", new Base64()),
+                Arguments.of("standard with custom padding", Base64.builder().setEncodeTable(STANDARD_ENCODE_TABLE).setPadding((byte) '~').get()),
+                Arguments.of("URL-safe", Base64.builder().setUrlSafe(true).get()),
+                Arguments.of("URL-safe with CRLF", Base64.builder().setUrlSafe(true).setLineLength(8).get()),
+                Arguments.of("custom alphabet", Base64.builder().setEncodeTable(custom).get()),
+                Arguments.of("custom alphabet with LF", Base64.builder().setEncodeTable(custom).setLineLength(5).setLineSeparator((byte) '\n').get()));
     }
 
     static Stream<Object> testIsBase64() {
@@ -333,8 +346,7 @@ class Base64Test {
     void testCodec112() { // size calculation assumes always chunked
         final byte[] in = { 0 };
         final byte[] out = Base64.encodeBase64(in);
-        Base64.encodeBase64(in, false, false, out.length);
-        // TODO Assert??
+        assertArrayEquals(out, Base64.encodeBase64(in, false, false, out.length));
     }
 
     /**
@@ -803,6 +815,29 @@ class Base64Test {
         assertNull(Base64.decodeBase64((byte[]) null), "empty base64 encode");
     }
 
+    @ParameterizedTest(name = "chunked={0}, urlSafe={1}")
+    @CsvSource({ "false, false", "false, true", "true, false", "true, true" })
+    void testEncodeBase64MaxResultSize(final boolean chunked, final boolean urlSafe) {
+        final Base64 codec = Base64.builder().setLineLength(chunked ? BaseNCodec.MIME_CHUNK_SIZE : 0).setUrlSafe(urlSafe).get();
+        // 57 input bytes fill one 76-character line.
+        for (final int length : new int[] { 1, 2, 3, 55, 56, 57, 58, 59, 60 }) {
+            final byte[] input = new byte[length];
+            Arrays.fill(input, (byte) 0xff);
+            final byte[] expected = codec.encode(input);
+            final String message = "Input length " + length;
+            assertArrayEquals(expected, Base64.encodeBase64(input, chunked, urlSafe, expected.length), message);
+            assertThrows(IllegalArgumentException.class, () -> Base64.encodeBase64(input, chunked, urlSafe, expected.length - 1), message);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = { -1, 0 })
+    void testEncodeBase64MaxResultSizeNullAndEmpty(final int maxResultSize) {
+        final byte[] empty = {};
+        assertNull(Base64.encodeBase64(null, true, true, maxResultSize));
+        assertSame(empty, Base64.encodeBase64(empty, true, true, maxResultSize));
+    }
+
     private void testEncodeDecode(final String plainText) {
         final String encodedText = Base64.encodeBase64String(StringUtils.getBytesUtf8(plainText));
         final String decodedText = StringUtils.newStringUsAscii(Base64.decodeBase64(encodedText));
@@ -845,6 +880,15 @@ class Base64Test {
 
     private void testEncodeOverMaxSize(final int maxSize) {
         assertThrows(IllegalArgumentException.class, () -> Base64.encodeBase64(BaseNTestData.DECODED, true, false, maxSize));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("encodedLengthCases")
+    void testGetEncodedLength(final String name, final Base64 codec) {
+        for (int length = 0; length <= 9; length++) {
+            final byte[] input = new byte[length];
+            assertEquals(codec.encode(input).length, codec.getEncodedLength(input), name + ", input length " + length);
+        }
     }
 
     /**

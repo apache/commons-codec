@@ -42,7 +42,12 @@ import org.apache.commons.codec.CodecPolicy;
  * Use {@link #builder()} to configure an instance. The builder defaults to the standard encoding alphabet, no line wrapping, {@code '='} padding, and
  * {@link CodecPolicy#LENIENT}. The default decoding table accepts both standard and URL-safe alphabets. The default line separator is CRLF, used only when
  * chunking is enabled. Positive line lengths are rounded down to a multiple of four. Some constructors and stream APIs have different wrapping defaults;
- * specify the line length explicitly when the layout matters. Custom encoding and decoding tables and padding are also supported.
+ * specify the line length explicitly when the layout matters. Custom encoding and decoding tables are also supported.
+ * </p>
+ *
+ * <p>
+ * Only the standard encoding alphabet uses the configured padding byte to complete a partial block. The URL-safe alphabet and all other nonstandard
+ * alphabets omit padding. {@link #getEncodedLength(byte[])} includes only the padding and line separators that the encoder writes.
  * </p>
  *
  * <h2>Lenient and strict decoding</h2>
@@ -56,7 +61,7 @@ import org.apache.commons.codec.CodecPolicy;
  * <p>
  * Since 1.23.0, {@link CodecPolicy#STRICT} requires the exact representation produced by this instance's encoder. Re-encoding successfully decoded input
  * reproduces the input byte for byte. Validation covers the alphabet, padding, unused trailing bits, line length, line separator, and any final separator. The
- * standard alphabet requires padding for partial blocks; the URL-safe alphabet requires unpadded input. Whitespace is rejected unless the encoder emits it at
+ * standard alphabet requires padding for partial blocks. All other alphabets require unpadded input. Whitespace is rejected unless the encoder emits it at
  * that position. Invalid input causes an {@link IllegalArgumentException} when decoding arrays or strings.
  * </p>
  *
@@ -279,6 +284,10 @@ public class Base64 extends BaseNCodec {
 
         /**
          * Sets the encode table.
+         *
+         * <p>
+         * A table matching the standard alphabet uses the configured padding byte. All other tables omit padding, including the URL-safe table.
+         * </p>
          *
          * @param encodeTable The encode table with exactly 64 unique entries, null resets to the default.
          * @return {@code this} instance.
@@ -696,24 +705,26 @@ public class Base64 extends BaseNCodec {
     }
 
     /**
-     * Encodes binary data using the base64 algorithm, optionally chunking the output into 76 character blocks.
+     * Encodes binary data in Base64 subject to a maximum output size.
      *
-     * @param binaryData    Array containing binary data to encode.
-     * @param isChunked     if {@code true} this encoder will chunk the base64 output into 76 character blocks.
-     * @param urlSafe       if {@code true} this encoder will emit - and _ instead of the usual + and / characters. <strong>No padding is added when encoding
-     *                      using the URL-safe alphabet.</strong>
-     * @param maxResultSize The maximum result size to accept.
-     * @return Base64-encoded data.
-     * @throws IllegalArgumentException Thrown when the input array needs an output array bigger than maxResultSize.
+     * <p>
+     * The limit applies to the entire encoded result, including any padding and CRLF separators. URL-safe encoding omits padding.
+     * If the input is {@code null} or empty, this method returns it unchanged without checking the limit.
+     * </p>
+     *
+     * @param binaryData    The binary data to encode, or {@code null}.
+     * @param isChunked     If {@code true}, end each line of up to 76 characters with CRLF, including the final line.
+     * @param urlSafe       If {@code true}, use the URL-safe alphabet with {@code -} and {@code _} in place of {@code +} and {@code /}.
+     * @param maxResultSize The maximum number of bytes allowed in the result, inclusive.
+     * @return The Base64-encoded data, or {@code binaryData} if it is {@code null} or empty.
+     * @throws IllegalArgumentException Thrown if the encoded size of a nonempty input exceeds {@code maxResultSize}.
      * @since 1.4
      */
     public static byte[] encodeBase64(final byte[] binaryData, final boolean isChunked, final boolean urlSafe, final int maxResultSize) {
         if (BinaryCodec.isEmpty(binaryData)) {
             return binaryData;
         }
-        // Create this so can use the super-class method
-        // Also ensures that the same roundings are performed by the ctor and the code
-        final Base64 b64 = isChunked ? new Base64(urlSafe) : new Base64(0, CHUNK_SEPARATOR, urlSafe);
+        final Base64 b64 = builder().setLineLength(isChunked ? MIME_CHUNK_SIZE : 0).setEncodeTableRaw(toUrlSafeEncodeTable(urlSafe)).get();
         final long len = b64.getEncodedLength(binaryData);
         if (len > maxResultSize) {
             throw new IllegalArgumentException(
@@ -1031,7 +1042,7 @@ public class Base64 extends BaseNCodec {
     /**
      * Constructs a Base64 codec used for decoding (all modes) and encoding in the given URL-safe mode.
      * <p>
-     * When encoding the line length is 76, the line separator is CRLF, and the encoding table is STANDARD_ENCODE_TABLE.
+     * The encoder uses 76-character lines terminated by CRLF. The standard alphabet uses padding and the URL-safe alphabet omits it.
      * </p>
      * <p>
      * When decoding leniently all variants are supported. Strict decoding requires the configured encoding alphabet and layout.
@@ -1125,22 +1136,16 @@ public class Base64 extends BaseNCodec {
     }
 
     /**
-     * Constructs a Base64 codec used for decoding (all modes) and encoding in URL-unsafe mode.
+     * Constructs a Base64 codec with the specified line length, line separator, and encoding alphabet.
+     *
      * <p>
-     * When encoding the line length and line separator are given in the constructor, and the encoding table is STANDARD_ENCODE_TABLE.
-     * </p>
-     * <p>
-     * Line lengths that aren't multiples of 4 will still essentially end up being multiples of 4 in the encoded data.
-     * </p>
-     * <p>
-     * When decoding leniently all variants are supported. Strict decoding requires the configured encoding alphabet and layout.
+     * The standard alphabet uses padding and the URL-safe alphabet omits it. Lenient decoding accepts both alphabets.
      * </p>
      *
      * @param lineLength    Each line of encoded data will be at most of the given length (rounded down to the nearest multiple of 4). If lineLength &lt;= 0,
      *                      then the output will not be divided into lines (chunks). Ignored when decoding leniently.
      * @param lineSeparator Each line of encoded data will end with this sequence of bytes.
-     * @param urlSafe       Instead of emitting '+' and '/' we emit '-' and '_' respectively. urlSafe is only applied to encode operations. Decoding seamlessly
-     *                      handles both modes. <strong>No padding is added when using the URL-safe alphabet.</strong>
+     * @param urlSafe       If {@code true}, use the URL-safe alphabet with {@code -} and {@code _} in place of {@code +} and {@code /}.
      * @throws IllegalArgumentException Thrown when the {@code lineSeparator} contains Base64 characters.
      * @since 1.4
      * @deprecated Use {@link #builder()} and {@link Builder}.
@@ -1152,22 +1157,17 @@ public class Base64 extends BaseNCodec {
     }
 
     /**
-     * Constructs a Base64 codec used for decoding (all modes) and encoding in URL-unsafe mode.
+     * Constructs a Base64 codec with the specified line length, line separator, encoding alphabet, and decoding policy.
+     *
      * <p>
-     * When encoding the line length and line separator are given in the constructor, and the encoding table is STANDARD_ENCODE_TABLE.
-     * </p>
-     * <p>
-     * Line lengths that aren't multiples of 4 will still essentially end up being multiples of 4 in the encoded data.
-     * </p>
-     * <p>
-     * When decoding leniently all variants are supported. Strict decoding requires the configured encoding alphabet and layout.
+     * The standard alphabet uses padding and the URL-safe alphabet omits it. Lenient decoding accepts both alphabets.
+     * Strict decoding requires the configured encoding alphabet and layout.
      * </p>
      *
      * @param lineLength     Each line of encoded data will be at most of the given length (rounded down to the nearest multiple of 4). If lineLength &lt;= 0,
      *                       then the output will not be divided into lines (chunks). Ignored when decoding leniently.
      * @param lineSeparator  Each line of encoded data will end with this sequence of bytes.
-     * @param urlSafe        Instead of emitting '+' and '/' we emit '-' and '_' respectively. Strict decoding requires this alphabet. Lenient
-     *                       decoding handles both modes. <strong>No padding is added when using the URL-safe alphabet.</strong>
+     * @param urlSafe        If {@code true}, use the URL-safe alphabet with {@code -} and {@code _} in place of {@code +} and {@code /}.
      * @param decodingPolicy The decoding policy.
      * @throws IllegalArgumentException Thrown when the {@code lineSeparator} contains Base64 characters.
      * @since 1.15
@@ -1272,7 +1272,7 @@ public class Base64 extends BaseNCodec {
      * inAvail set to "-1" to alert encoder that EOF has been reached, to flush last remaining bytes (if not multiple of 3).
      * </p>
      * <p>
-     * <strong>No padding is added when encoding using the URL-safe alphabet.</strong>
+     * Only the standard alphabet uses padding to complete a partial block.
      * </p>
      * <p>
      * Thanks to "commons" project in ws.apache.org for the bitwise operations, and general approach.
@@ -1307,7 +1307,6 @@ public class Base64 extends BaseNCodec {
                     buffer[context.pos++] = encodeTable[context.ibitWorkArea >> 2 & MASK_6_BITS];
                     // remaining 2:
                     buffer[context.pos++] = encodeTable[context.ibitWorkArea << 4 & MASK_6_BITS];
-                    // URL-SAFE skips the padding to further reduce size.
                     if (isStandardEncodeTable) {
                         buffer[context.pos++] = pad;
                         buffer[context.pos++] = pad;
@@ -1318,7 +1317,6 @@ public class Base64 extends BaseNCodec {
                     buffer[context.pos++] = encodeTable[context.ibitWorkArea >> 10 & MASK_6_BITS];
                     buffer[context.pos++] = encodeTable[context.ibitWorkArea >> 4 & MASK_6_BITS];
                     buffer[context.pos++] = encodeTable[context.ibitWorkArea << 2 & MASK_6_BITS];
-                    // URL-SAFE skips the padding to further reduce size.
                     if (isStandardEncodeTable) {
                         buffer[context.pos++] = pad;
                     }
@@ -1355,6 +1353,30 @@ public class Base64 extends BaseNCodec {
                 }
             }
         }
+    }
+
+    /**
+     * Gets the number of bytes needed to encode the supplied array in Base64.
+     *
+     * <p>
+     * The length includes padding only for the standard alphabet. When chunking is enabled, it includes a separator after every line, including a final
+     * partial line. Empty input produces no output.
+     * </p>
+     *
+     * @param array The input array, used only for its length.
+     * @return The encoded length in bytes, which can exceed {@link Integer#MAX_VALUE}.
+     * @throws NullPointerException Thrown if {@code array} is {@code null}.
+     * @since 1.23.1
+     */
+    @Override
+    public long getEncodedLength(final byte[] array) {
+        final long paddedLength = getEncodedLengthWithPadding(array.length);
+        if (isStandardEncodeTable) {
+            return paddedLength;
+        }
+        // Line lengths are multiples of four, so omitting padding never removes a line separator.
+        final int remainder = array.length % BYTES_PER_UNENCODED_BLOCK;
+        return remainder == 0 ? paddedLength : paddedLength - (BYTES_PER_UNENCODED_BLOCK - remainder);
     }
 
     /**
