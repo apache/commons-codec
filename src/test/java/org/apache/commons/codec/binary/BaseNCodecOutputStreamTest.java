@@ -17,9 +17,11 @@
 
 package org.apache.commons.codec.binary;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertThrowsExactly;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayOutputStream;
@@ -27,6 +29,8 @@ import java.io.IOException;
 import java.io.OutputStream;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 
 /**
  * Tests {@link BaseNCodecOutputStream}.
@@ -106,5 +110,26 @@ public class BaseNCodecOutputStreamTest extends AbstractBaseNOutputStreamTest {
         assertTrue(failure.getCause() instanceof IllegalArgumentException);
         assertEquals(1, failure.getSuppressed().length);
         assertSame(closeFailure, failure.getSuppressed()[0]);
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("org.apache.commons.codec.binary.BaseNCodecInputStreamTest#codecs")
+    void testWriteOffsetPlusLengthOverflow(final String name, final BaseNCodec codec) throws IOException {
+        final byte[] decoded = { 'A', 'B', 'C', 'D', 'E' };
+        final byte[] encoded = codec.encode(decoded);
+        for (final boolean encode : new boolean[] { false, true }) {
+            final byte[] data = encode ? decoded : encoded;
+            final byte[] buffer = new byte[1 + data.length];
+            System.arraycopy(data, 0, buffer, 1, data.length);
+            final ByteArrayOutputStream sink = new ByteArrayOutputStream();
+            try (OutputStream stream = new BaseNCodecOutputStream<>(sink, codec, encode)) {
+                assertThrowsExactly(IndexOutOfBoundsException.class, () -> stream.write(buffer, 1, Integer.MAX_VALUE));
+                assertThrowsExactly(IndexOutOfBoundsException.class, () -> stream.write(buffer, Integer.MAX_VALUE, 1));
+                stream.write(buffer, buffer.length, 0);
+                assertEquals(0, sink.size());
+                stream.write(buffer, 1, data.length);
+            }
+            assertArrayEquals(encode ? encoded : decoded, sink.toByteArray());
+        }
     }
 }

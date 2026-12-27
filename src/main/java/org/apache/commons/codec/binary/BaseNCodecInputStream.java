@@ -206,25 +206,25 @@ public class BaseNCodecInputStream<C extends BaseNCodec, T extends BaseNCodecInp
     }
 
     /**
-     * Attempts to read {@code len} bytes into the specified {@code b} array starting at {@code offset} from this InputStream.
+     * Reads up to {@code len} bytes into {@code array} starting at {@code offset}.
      *
      * <p>
      * Buffered output remains readable after the codec reaches EOF. Once that output is drained, further nonempty reads return {@code -1} without reading
      * the underlying stream again.
      * </p>
      *
-     * @param array  destination byte array.
-     * @param offset where to start writing the bytes.
-     * @param len    maximum number of bytes to read.
-     * @return The number of bytes read, or {@code -1} if EOF has been reached.
+     * @param array  The destination byte array.
+     * @param offset The starting offset in {@code array}.
+     * @param len    The maximum number of bytes to read.
+     * @return The number of bytes read, {@code 0} if {@code len} is zero, or {@code -1} if the end of the stream has been reached.
      * @throws IOException               Thrown if an I/O error occurs.
-     * @throws NullPointerException      Thrown if the byte array parameter is null.
-     * @throws IndexOutOfBoundsException Thrown if the offset, length, or buffer size is invalid.
+     * @throws NullPointerException      Thrown if {@code array} is {@code null}.
+     * @throws IndexOutOfBoundsException Thrown if {@code offset} or {@code len} is negative, or if {@code len} exceeds {@code array.length - offset}.
      */
     @Override
     public int read(final byte[] array, final int offset, final int len) throws IOException {
         Objects.requireNonNull(array, "array");
-        if (offset < 0 || len < 0 || offset > array.length || offset + len > array.length) {
+        if (offset < 0 || len < 0 || offset > array.length - len) {
             throw new IndexOutOfBoundsException();
         }
         if (len == 0) {

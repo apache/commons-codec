@@ -22,6 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertThrowsExactly;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -42,7 +43,7 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 
 /**
- * Tests EOF handling and availability shared by all Base-N input streams.
+ * Tests bounds checks, EOF handling, and availability shared by all Base-N input streams.
  */
 class BaseNCodecInputStreamTest {
 
@@ -511,6 +512,27 @@ class BaseNCodecInputStreamTest {
                         assertTrue(source.closed, "Closing the wrapper must still close the source");
                     }
                 }
+            }
+        }
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("codecs")
+    void testReadOffsetPlusLengthOverflow(final String name, final BaseNCodec codec) throws IOException {
+        final byte[] decoded = { 'A' };
+        final byte[] encoded = codec.encode(decoded);
+        for (final boolean encode : new boolean[] { false, true }) {
+            final byte[] expected = encode ? encoded : decoded;
+            final EofTrackingInputStream source = new EofTrackingInputStream(encode ? decoded : encoded, 1, true);
+            try (InputStream stream = newStream(source, codec, encode)) {
+                final byte[] buffer = new byte[1 + expected.length];
+                assertThrowsExactly(IndexOutOfBoundsException.class, () -> stream.read(buffer, 1, Integer.MAX_VALUE));
+                assertThrowsExactly(IndexOutOfBoundsException.class, () -> stream.read(buffer, Integer.MAX_VALUE, 1));
+                assertEquals(0, source.readCalls);
+                assertArrayEquals(new byte[buffer.length], buffer);
+                assertEquals(0, stream.read(buffer, buffer.length, 0));
+                assertEquals(expected.length, stream.read(buffer, 1, expected.length));
+                assertArrayEquals(expected, Arrays.copyOfRange(buffer, 1, buffer.length));
             }
         }
     }

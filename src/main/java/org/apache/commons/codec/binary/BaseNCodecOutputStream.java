@@ -198,19 +198,19 @@ public class BaseNCodecOutputStream<C extends BaseNCodec, T extends BaseNCodecOu
     }
 
     /**
-     * Writes {@code len} bytes from the specified {@code b} array starting at {@code offset} to this output stream.
+     * Writes {@code len} bytes from {@code array} starting at {@code offset} to this output stream.
      *
-     * @param array  source byte array.
-     * @param offset where to start reading the bytes.
-     * @param len    maximum number of bytes to write.
+     * @param array  The source byte array.
+     * @param offset The starting offset in {@code array}.
+     * @param len    The number of bytes to write.
      * @throws IOException               Thrown if an I/O error occurs.
-     * @throws NullPointerException      Thrown if the byte array parameter is null.
-     * @throws IndexOutOfBoundsException Thrown if the offset, length, or buffer size is invalid.
+     * @throws NullPointerException      Thrown if {@code array} is {@code null}.
+     * @throws IndexOutOfBoundsException Thrown if {@code offset} or {@code len} is negative, or if {@code len} exceeds {@code array.length - offset}.
      */
     @Override
     public void write(final byte[] array, final int offset, final int len) throws IOException {
         Objects.requireNonNull(array, "array");
-        if (offset < 0 || len < 0 || offset > array.length || offset + len > array.length) {
+        if (offset < 0 || len < 0 || offset > array.length - len) {
             throw new IndexOutOfBoundsException();
         }
         if (len > 0) {
