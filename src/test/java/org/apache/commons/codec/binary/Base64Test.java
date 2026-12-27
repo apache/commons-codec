@@ -40,6 +40,7 @@ import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -429,9 +430,27 @@ class Base64Test {
         assertEquals(bigInt4, Base64.decodeInteger(encodedInt4.getBytes(CHARSET_UTF8)));
     }
 
-    @Test
-    void testCodeIntegerEdgeCases() {
-        // TODO
+    @ParameterizedTest
+    @CsvSource({
+            "0, ''",
+            "1, AQ==",
+            "127, fw==",
+            "128, gA==",
+            "255, /w==",
+            "256, AQA=",
+            "18446744073709551616, AQAAAAAAAAAA"
+    })
+    void testCodeIntegerEdgeCases(final BigInteger value, final String expected) {
+        final byte[] encoded = Base64.encodeInteger(value);
+        assertArrayEquals(expected.getBytes(StandardCharsets.US_ASCII), encoded);
+        assertEquals(value, Base64.decodeInteger(encoded));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "-1", "-128", "-129", "-255", "-256", "-9223372036854775808", "-18446744073709551616" })
+    void testCodeIntegerNegative(final BigInteger value) {
+        final IllegalArgumentException exception = assertThrows(IllegalArgumentException.class, () -> Base64.encodeInteger(value));
+        assertFalse(exception.getMessage().contains(value.toString()));
     }
 
     @Test
@@ -676,6 +695,11 @@ class Base64Test {
         final String decodedText = StringUtils.newStringUsAscii(Base64.decodeBase64UrlSafe(encodedText.getBytes(CHARSET_UTF8)));
         final String encodedText2 = Base64.encodeBase64URLSafeString(StringUtils.getBytesUtf8(decodedText));
         assertEquals(encodedText, encodedText2);
+    }
+
+    @Test
+    void testDecodeIntegerNull() {
+        assertThrows(NullPointerException.class, () -> Base64.decodeInteger(null));
     }
 
     /**

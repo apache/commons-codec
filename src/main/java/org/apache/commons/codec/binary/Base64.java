@@ -639,12 +639,19 @@ public class Base64 extends BaseNCodec {
     }
 
     /**
-     * Decodes a byte64-encoded integer according to crypto standards such as W3C's XML-Signature.
+     * Decodes a Base64-encoded unsigned integer.
      *
-     * @param array A byte array containing base64 character data.
-     * @return A BigInteger.
-     * @throws IllegalArgumentException Thrown when a problem is detected processing data.
+     * <p>
+     * This method uses the lenient decoding rules of {@link #decodeBase64(byte[])} and interprets the decoded bytes as an unsigned, big-endian
+     * magnitude. An empty byte array decodes to {@link BigInteger#ZERO}.
+     * </p>
+     *
+     * @param array The Base64-encoded integer.
+     * @return The nonnegative integer.
+     * @throws NullPointerException Thrown if {@code array} is {@code null}.
      * @since 1.4
+     * @see #encodeInteger(BigInteger)
+     * @see <a href="https://www.w3.org/TR/xmldsig-core1/#sec-CryptoBinary">XML Signature 1.1, Section 4.1, The ds:CryptoBinary Simple Type</a>
      */
     public static BigInteger decodeInteger(final byte[] array) {
         return new BigInteger(1, decodeBase64(array));
@@ -763,15 +770,25 @@ public class Base64 extends BaseNCodec {
     }
 
     /**
-     * Encodes to a byte64-encoded integer according to crypto standards such as W3C's XML-Signature.
+     * Encodes a nonnegative integer as Base64.
      *
-     * @param bigInteger A BigInteger.
-     * @return A byte array containing base64 character data.
-     * @throws NullPointerException Thrown if null is passed in.
+     * <p>
+     * This method encodes the unsigned, big-endian magnitude without leading zero bytes. {@link BigInteger#ZERO} encodes to an empty byte array.
+     * </p>
+     *
+     * @param bigInteger The nonnegative integer to encode.
+     * @return The Base64-encoded integer.
+     * @throws NullPointerException     Thrown if {@code bigInteger} is {@code null}.
+     * @throws IllegalArgumentException Thrown if {@code bigInteger} is negative.
      * @since 1.4
+     * @see #decodeInteger(byte[])
+     * @see <a href="https://www.w3.org/TR/xmldsig-core1/#sec-CryptoBinary">XML Signature 1.1, Section 4.1, The ds:CryptoBinary Simple Type</a>
      */
     public static byte[] encodeInteger(final BigInteger bigInteger) {
         Objects.requireNonNull(bigInteger, "bigInteger");
+        if (bigInteger.signum() < 0) {
+            throw new IllegalArgumentException("bigInteger must not be negative.");
+        }
         return encodeBase64(toUnsignedBytes(bigInteger), false);
     }
 
