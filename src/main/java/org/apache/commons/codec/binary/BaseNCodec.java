@@ -74,7 +74,7 @@ import org.apache.commons.codec.EncoderException;
 public abstract class BaseNCodec implements BinaryEncoder, BinaryDecoder {
 
     /**
-     * Builds {@link Base64} instances.
+     * Builds {@link BaseNCodec} instances.
      *
      * @param <T> The codec type to build.
      * @param <B> The codec builder subtype.
@@ -167,21 +167,26 @@ public abstract class BaseNCodec implements BinaryEncoder, BinaryDecoder {
         }
 
         /**
-         * Sets the decode table.
+         * Sets the decode table without changing the encode table.
          *
-         * @param decodeTable The decode table.
+         * <p>
+         * For {@link Base16.Builder}, entries must be -1 or a digit value from 0 through 15. Passing {@code null} to that builder restores the decode
+         * table for the current encode alphabet.
+         * </p>
+         *
+         * @param decodeTable The decode table, copied before use.
          * @return {@code this} instance.
+         * @throws IllegalArgumentException Thrown if a Base16 decode table contains an entry outside the range -1 through 15.
          * @since 1.20.0
          */
         public B setDecodeTable(final byte[] decodeTable) {
-            this.decodeTable = clone(decodeTable, null);
-            return asThis();
+            return setDecodeTableRaw(clone(decodeTable, null));
         }
 
         /**
-         * Sets the decode table.
+         * Sets the decode table without copying it.
          *
-         * @param decodeTable The decode table, null resets to the default.
+         * @param decodeTable The decode table, which the caller must not modify after this call, or {@code null}.
          * @return {@code this} instance.
          */
         B setDecodeTableRaw(final byte[] decodeTable) {

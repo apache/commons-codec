@@ -27,13 +27,20 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.Random;
+import java.util.stream.Stream;
 
 import org.apache.commons.codec.CodecPolicy;
 import org.apache.commons.codec.DecoderException;
 import org.apache.commons.codec.EncoderException;
 import org.apache.commons.lang3.ArrayUtils;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.MethodSource;
 
 /**
  * Tests {@link Base16}.
@@ -41,6 +48,16 @@ import org.junit.jupiter.api.Test;
 class Base16Test {
 
     private static final Charset CHARSET_UTF8 = StandardCharsets.UTF_8;
+
+    static Stream<Arguments> decodeTableResetCases() {
+        final byte[] custom = "0123456789ABCDEF".getBytes(StandardCharsets.US_ASCII);
+        custom[10] = (byte) 0x80;
+        custom[15] = (byte) 0xff;
+        return Stream.of(
+                Arguments.of(Base16.builder(), new byte[] { 'A', 'F' }),
+                Arguments.of(Base16.builder().setLowerCase(true), new byte[] { 'a', 'f' }),
+                Arguments.of(Base16.builder().setEncodeTable(custom), new byte[] { (byte) 0x80, (byte) 0xff }));
+    }
 
     private final Random random = new Random();
 
@@ -92,6 +109,68 @@ class Base16Test {
         final byte[] encodedBytes = new Base16().encode(buffer, startPasSize, bytesUtf8.length);
         encodedContent = StringUtils.newStringUtf8(encodedBytes);
         assertEquals("48656C6C6F20576F726C64", encodedContent, "encoding hello world");
+    }
+
+    @ParameterizedTest
+    @EnumSource(CodecPolicy.class)
+    void testBuilderSetDecodeTableAliases(final CodecPolicy policy) {
+        final byte[] table = new byte[256];
+        Arrays.fill(table, (byte) -1);
+        table['0'] = 0;
+        table['F'] = 15;
+        table[255] = 15;
+        final Base16.Builder builder = Base16.builder().setDecodingPolicy(policy).setDecodeTable(table);
+        Arrays.fill(table, (byte) -1);
+        final Base16 codec = builder.get();
+        assertTrue(codec.isInAlphabet((byte) 0xff));
+        assertFalse(codec.isInAlphabet((byte) 'A'));
+        assertThrows(IllegalArgumentException.class, () -> codec.decode("0A"));
+        assertArrayEquals(new byte[] { 0x0f, (byte) 0xf0 }, codec.decode(new byte[] { '0', (byte) 0xff, 'F', '0' }));
+        assertEquals("0FF0", codec.encodeToString(new byte[] { 0x0f, (byte) 0xf0 }));
+    }
+
+    @Test
+    void testBuilderSetDecodeTableBinaryCompatibility() throws NoSuchMethodException {
+        // Subclasses compiled against 1.23.0 call the inherited setter. A bridge on Base16.Builder would dispatch back to their override.
+        assertEquals(BaseNCodec.AbstractBuilder.class, Base16.Builder.class.getMethod("setDecodeTable", byte[].class).getDeclaringClass());
+    }
+
+    @ParameterizedTest
+    @MethodSource("decodeTableResetCases")
+    void testBuilderSetDecodeTableNull(final Base16.Builder builder, final byte[] encoded) {
+        final Base16 previous = builder.setDecodeTable(new byte[] { 1 }).get();
+        final Base16 reset = builder.setDecodeTable(null).get();
+        final byte[] data = { (byte) 0xaf };
+        assertArrayEquals(encoded, reset.encode(data));
+        assertArrayEquals(data, reset.decode(encoded));
+        assertTrue(reset.isInAlphabet(encoded[0]));
+        assertFalse(reset.isInAlphabet((byte) 0));
+        assertArrayEquals(new byte[] { 0x11 }, previous.decode(new byte[] { 0, 0 }));
+        assertThrows(IllegalArgumentException.class, () -> previous.decode(encoded));
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "0, -128", "65, -2", "71, 16", "255, 127" })
+    void testBuilderSetDecodeTableRejectsInvalidValues(final int index, final byte value) {
+        final byte[] table = new byte[256];
+        table[index] = value;
+        for (final CodecPolicy policy : CodecPolicy.values()) {
+            final Base16.Builder builder = Base16.builder().setDecodingPolicy(policy).setDecodeTable(new byte[] { 10, 15 });
+            assertThrows(IllegalArgumentException.class, () -> builder.setDecodeTable(table));
+            assertArrayEquals(new byte[] { (byte) 0xaf }, builder.get().decode(new byte[] { 0, 1 }));
+        }
+    }
+
+    @Test
+    void testBuilderSetDecodeTableReplacedByAlphabet() {
+        final Base16.Builder builder = Base16.builder().setDecodeTable(new byte[0]);
+        final Base16 empty = builder.get();
+        assertFalse(empty.isInAlphabet((byte) 'A'));
+        assertThrows(IllegalArgumentException.class, () -> empty.decode("AF"));
+        final byte[] data = { (byte) 0xaf };
+        assertArrayEquals(data, builder.setLowerCase(true).get().decode("af"));
+        builder.setDecodeTable(new byte[0]);
+        assertArrayEquals(data, builder.setEncodeTable("0123456789GHIJKL".getBytes(StandardCharsets.US_ASCII)).get().decode("GL"));
     }
 
     @Test

@@ -23,19 +23,23 @@ import org.apache.commons.codec.CodecPolicy;
 import org.apache.commons.codec.binary.BaseNCodecOutputStream.AbstractBuilder; // NOPMD: Required by ECJ (Eclipse)
 
 /**
- * Provides Base16 encoding in a streaming fashion (unlimited size).
+ * Encodes or decodes Base16 data while writing to an output stream.
+ *
  * <p>
- * The default behavior of the Base16OutputStream is to ENCODE, whereas the default behavior of the {@link Base16InputStream} is to DECODE. But this behavior
- * can be overridden by using a different constructor.
+ * This stream encodes by default. Use {@link Builder#setEncode(boolean) setEncode(false)} to enable decoding.
+ * When decoding, call {@link #eof()} or {@link #close()} to complete validation of the final digit.
  * </p>
  *
- * @see Base16
  * @since 1.15
+ * @see Base16
+ * @see Base16InputStream
  */
 public class Base16OutputStream extends BaseNCodecOutputStream<Base16, Base16OutputStream, Base16OutputStream.Builder> {
 
     /**
-     * Builds instances of Base16InputStream.
+     * Builds {@link Base16OutputStream} instances.
+     *
+     * @since 1.20.0
      */
     public static class Builder extends AbstractBuilder<Base16OutputStream, Base16, Builder> {
 
@@ -58,9 +62,10 @@ public class Base16OutputStream extends BaseNCodecOutputStream<Base16, Base16Out
     }
 
     /**
-     * Constructs a new Builder.
+     * Constructs a new builder.
      *
-     * @return A new Builder.
+     * @return A new builder.
+     * @since 1.20.0
      */
     public static Builder builder() {
         return new Builder();
@@ -83,7 +88,7 @@ public class Base16OutputStream extends BaseNCodecOutputStream<Base16, Base16Out
      * Constructs a Base16OutputStream such that all data written is either Base16-encoded or Base16-decoded to the original provided OutputStream.
      *
      * @param outputStream OutputStream to wrap.
-     * @param encode     true if we should encode all data written to us, false if we should decode.
+     * @param encode       {@code true} to encode, {@code false} to decode.
      * @deprecated Use {@link #builder()} and {@link Builder}.
      */
     @Deprecated
@@ -95,8 +100,8 @@ public class Base16OutputStream extends BaseNCodecOutputStream<Base16, Base16Out
      * Constructs a Base16OutputStream such that all data written is either Base16-encoded or Base16-decoded to the original provided OutputStream.
      *
      * @param outputStream OutputStream to wrap.
-     * @param encode     true if we should encode all data written to us, false if we should decode.
-     * @param lowerCase    if {@code true} then use a lower-case Base16 alphabet.
+     * @param encode       {@code true} to encode, {@code false} to decode.
+     * @param lowerCase    {@code true} to use the lower-case Base16 alphabet.
      * @deprecated Use {@link #builder()} and {@link Builder}.
      */
     @Deprecated
@@ -108,8 +113,8 @@ public class Base16OutputStream extends BaseNCodecOutputStream<Base16, Base16Out
      * Constructs a Base16OutputStream such that all data written is either Base16-encoded or Base16-decoded to the original provided OutputStream.
      *
      * @param outputStream   OutputStream to wrap.
-     * @param encode       true if we should encode all data written to us, false if we should decode.
-     * @param lowerCase      if {@code true} then use a lower-case Base16 alphabet.
+     * @param encode         {@code true} to encode, {@code false} to decode.
+     * @param lowerCase      {@code true} to use the lower-case Base16 alphabet.
      * @param decodingPolicy Decoding policy.
      * @deprecated Use {@link #builder()} and {@link Builder}.
      */

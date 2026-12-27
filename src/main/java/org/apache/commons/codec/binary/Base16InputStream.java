@@ -23,19 +23,23 @@ import org.apache.commons.codec.CodecPolicy;
 import org.apache.commons.codec.binary.BaseNCodecInputStream.AbstracBuilder; // NOPMD: Required by ECJ (Eclipse)
 
 /**
- * Provides Base16 decoding in a streaming fashion (unlimited size).
+ * Decodes or encodes Base16 data while reading from an input stream.
+ *
  * <p>
- * The default behavior of the Base16InputStream is to DECODE, whereas the default behavior of the {@link Base16OutputStream} is to ENCODE, but this behavior
- * can be overridden by using a different constructor.
+ * This stream decodes by default. Use {@link Builder#setEncode(boolean) setEncode(true)} to enable encoding.
+ * When decoding, read to the end of the stream to complete validation of the final digit.
  * </p>
  *
- * @see Base16
  * @since 1.15
+ * @see Base16
+ * @see Base16OutputStream
  */
 public class Base16InputStream extends BaseNCodecInputStream<Base16, Base16InputStream, Base16InputStream.Builder> {
 
     /**
-     * Builds instances of Base16InputStream.
+     * Builds {@link Base16InputStream} instances.
+     *
+     * @since 1.20.0
      */
     public static class Builder extends AbstracBuilder<Base16InputStream, Base16, Builder> {
 
@@ -58,9 +62,10 @@ public class Base16InputStream extends BaseNCodecInputStream<Base16, Base16Input
     }
 
     /**
-     * Constructs a new Builder.
+     * Constructs a new builder.
      *
-     * @return A new Builder.
+     * @return A new builder.
+     * @since 1.20.0
      */
     public static Builder builder() {
         return new Builder();
@@ -83,7 +88,8 @@ public class Base16InputStream extends BaseNCodecInputStream<Base16, Base16Input
      * Constructs a Base16InputStream such that all data read is either Base16-encoded or Base16-decoded from the original provided InputStream.
      *
      * @param inputStream InputStream to wrap.
-     * @param encode    true if we should encode all data read from us, false if we should decode.
+     * @param encode      {@code true} to encode, {@code false} to decode.
+     * @deprecated Use {@link #builder()} and {@link Builder}.
      */
     @Deprecated
     public Base16InputStream(final InputStream inputStream, final boolean encode) {
@@ -94,8 +100,9 @@ public class Base16InputStream extends BaseNCodecInputStream<Base16, Base16Input
      * Constructs a Base16InputStream such that all data read is either Base16-encoded or Base16-decoded from the original provided InputStream.
      *
      * @param inputStream InputStream to wrap.
-     * @param encode    true if we should encode all data read from us, false if we should decode.
-     * @param lowerCase   if {@code true} then use a lower-case Base16 alphabet.
+     * @param encode      {@code true} to encode, {@code false} to decode.
+     * @param lowerCase   {@code true} to use the lower-case Base16 alphabet.
+     * @deprecated Use {@link #builder()} and {@link Builder}.
      */
     @Deprecated
     public Base16InputStream(final InputStream inputStream, final boolean encode, final boolean lowerCase) {
@@ -106,9 +113,10 @@ public class Base16InputStream extends BaseNCodecInputStream<Base16, Base16Input
      * Constructs a Base16InputStream such that all data read is either Base16-encoded or Base16-decoded from the original provided InputStream.
      *
      * @param inputStream    InputStream to wrap.
-     * @param encode       true if we should encode all data read from us, false if we should decode.
-     * @param lowerCase      if {@code true} then use a lower-case Base16 alphabet.
+     * @param encode         {@code true} to encode, {@code false} to decode.
+     * @param lowerCase      {@code true} to use the lower-case Base16 alphabet.
      * @param decodingPolicy Decoding policy.
+     * @deprecated Use {@link #builder()} and {@link Builder}.
      */
     @Deprecated
     public Base16InputStream(final InputStream inputStream, final boolean encode, final boolean lowerCase, final CodecPolicy decodingPolicy) {

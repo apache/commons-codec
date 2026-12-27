@@ -22,24 +22,28 @@ import java.util.Arrays;
 import org.apache.commons.codec.CodecPolicy;
 
 /**
- * Provides Base16 encoding and decoding as defined by <a href="https://tools.ietf.org/html/rfc4648#section-8">RFC 4648 - 8. Base 16 Encoding</a>.
+ * Encodes and decodes Base16 (hexadecimal) data.
+ *
+ * <p>
+ * Each byte is encoded as two hexadecimal digits without padding or line separators. The default alphabet uses upper-case letters as shown in
+ * <a href="https://datatracker.ietf.org/doc/html/rfc4648#section-8">RFC 4648, Section 8</a>. Use {@link Builder#setLowerCase(boolean)} to select the
+ * lower-case alphabet or {@link Builder#setEncodeTable(byte...)} to supply a custom alphabet.
+ * </p>
+ *
+ * <p>
+ * The built-in decode tables are case-sensitive and reject whitespace and padding. Both decoding policies reject any byte that the
+ * {@link Builder#setDecodeTable(byte[]) configured decode table} does not map to a digit.
+ * If the input ends with an unpaired digit, {@link CodecPolicy#LENIENT} (the default) discards it and {@link CodecPolicy#STRICT} rejects it.
+ * </p>
  *
  * <p>
  * This class is thread-safe.
  * </p>
- * <p>
- * This implementation strictly follows RFC 4648, and as such unlike the {@link Base32} and {@link Base64} implementations, it does not ignore invalid alphabet
- * characters or whitespace, neither does it offer chunking or padding characters.
- * </p>
- * <p>
- * The only additional feature above those specified in RFC 4648 is support for working with a lower-case alphabet in addition to the default upper-case
- * alphabet, and configuring a custom 16-byte alphabet with {@link Builder#setEncodeTable(byte...)}.
- * </p>
  *
+ * @since 1.15
  * @see Base16InputStream
  * @see Base16OutputStream
- * @see <a href="https://tools.ietf.org/html/rfc4648#section-8">RFC 4648 - 8. Base 16 Encoding</a>
- * @since 1.15
+ * @see <a href="https://datatracker.ietf.org/doc/html/rfc4648#section-8">RFC 4648, Section 8, Base 16 Encoding</a>
  */
 public class Base16 extends BaseNCodec {
 
@@ -47,13 +51,26 @@ public class Base16 extends BaseNCodec {
      * Builds {@link Base16} instances.
      *
      * <p>
-     * To configure a new instance, use a {@link Builder}. For example:
+     * Use {@link #setDecodeTable(byte[])} to customize decoding without changing the encode table. Each unsigned input byte indexes the table.
+     * Values from 0 through 15 represent hexadecimal digits. A value of -1 or an index outside the table marks an invalid input byte.
+     * Multiple input bytes may map to the same digit. An empty table rejects every input byte.
+     * </p>
+     *
+     * <p>
+     * The builder copies the supplied table. If validation fails, the previous table remains in effect. Passing {@code null} restores the decode table
+     * for the current alphabet. Calling {@link #setEncodeTable(byte...)} or {@link #setLowerCase(boolean)} replaces the decode table with one derived
+     * from the selected alphabet.
+     * </p>
+     *
+     * <p>
+     * The following example selects the lower-case alphabet and rejects an unpaired final digit.
      * </p>
      *
      * <pre>
-     * Base16 Base16 = Base16.builder()
-     *   .setDecodingPolicy(DecodingPolicy.LENIENT) // default is lenient
-     *   .get()
+     * Base16 base16 = Base16.builder()
+     *     .setLowerCase(true)
+     *     .setDecodingPolicy(CodecPolicy.STRICT)
+     *     .get();
      * </pre>
      *
      * @since 1.20.0
@@ -65,7 +82,6 @@ public class Base16 extends BaseNCodec {
          */
         public Builder() {
             super(null);
-            setDecodeTable(UPPER_CASE_DECODE_TABLE);
             setEncodeTable(UPPER_CASE_ENCODE_TABLE);
             setEncodedBlockSize(BYTES_PER_ENCODED_BLOCK);
             setUnencodedBlockSize(BYTES_PER_UNENCODED_BLOCK);
@@ -78,10 +94,28 @@ public class Base16 extends BaseNCodec {
             return new Base16(this);
         }
 
+        // Overriding the public setter would generate a bridge that can recurse when an existing subclass calls super.setDecodeTable().
+        @Override
+        Builder setDecodeTableRaw(final byte[] decodeTable) {
+            if (decodeTable == null) {
+                return super.setDecodeTableRaw(toDecodeTable(getEncodeTable()));
+            }
+            for (int i = 0; i < decodeTable.length; i++) {
+                if (decodeTable[i] < -1 || decodeTable[i] > MASK_4_BITS) {
+                    throw new IllegalArgumentException("Invalid Base16 decode table value at index " + i + ": " + decodeTable[i]);
+                }
+            }
+            return super.setDecodeTableRaw(decodeTable);
+        }
+
         /**
          * Sets the Base16 encode table and derives the matching decode table.
          *
-         * @param encodeTable 16 unique bytes, null resets to the default upper-case table.
+         * <p>
+         * The String methods use UTF-8. For alphabets containing non-ASCII bytes, use the byte array or stream methods to preserve the encoded bytes.
+         * </p>
+         *
+         * @param encodeTable 16 unique bytes, or {@code null} to restore the default upper-case alphabet.
          * @return {@code this} instance.
          * @throws IllegalArgumentException Thrown if {@code encodeTable} does not contain 16 unique bytes.
          */
@@ -93,7 +127,7 @@ public class Base16 extends BaseNCodec {
         }
 
         /**
-         * Sets whether to use the lower-case Base16 alphabet.
+         * Sets the encode and decode tables to use the lower-case or upper-case Base16 alphabet.
          *
          * @param lowerCase {@code true} to use the lower-case Base16 alphabet.
          * @return {@code this} instance.
@@ -114,8 +148,7 @@ public class Base16 extends BaseNCodec {
     private static final int BYTES_PER_UNENCODED_BLOCK = 1;
 
     /**
-     * This array is a lookup table that translates Unicode characters drawn from the "Base16 Alphabet" (as specified in Table 5 of RFC 4648) into their 4-bit
-     * positive integer equivalents. Characters that are not in the Base16 alphabet but fall within the bounds of the array are translated to -1.
+     * Maps upper-case Base16 digits to values from 0 through 15 and other bytes within the table to -1.
      */
     // @formatter:off
     private static final byte[] UPPER_CASE_DECODE_TABLE = {
@@ -135,8 +168,7 @@ public class Base16 extends BaseNCodec {
     private static final byte[] UPPER_CASE_ENCODE_TABLE = { '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'A', 'B', 'C', 'D', 'E', 'F' };
 
     /**
-     * This array is a lookup table that translates Unicode characters drawn from the a lower-case "Base16 Alphabet" into their 4-bit positive integer
-     * equivalents. Characters that are not in the Base16 alphabet but fall within the bounds of the array are translated to -1.
+     * Maps lower-case Base16 digits to values from 0 through 15 and other bytes within the table to -1.
      */
     // @formatter:off
     private static final byte[] LOWER_CASE_DECODE_TABLE = {
@@ -317,10 +349,10 @@ public class Base16 extends BaseNCodec {
     }
 
     /**
-     * Tests whether the {@code octet} is in the Base16 alphabet.
+     * Tests whether the configured decode table maps the given byte to a Base16 digit.
      *
      * @param octet The value to test.
-     * @return {@code true} if the value is defined in the Base16 alphabet {@code false} otherwise.
+     * @return {@code true} if the byte maps to a Base16 digit, {@code false} otherwise.
      */
     @Override
     public boolean isInAlphabet(final byte octet) {
