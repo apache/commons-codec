@@ -70,6 +70,7 @@ The <action> type attribute can be add,update,fix,remove.
       <action type="fix" dev="ggregory" due-to="Gary Gregory">Keep BaseNCodecInputStream.available() positive after codec EOF while output remains buffered.</action>
       <action type="fix" dev="ggregory" due-to="Gary Gregory">Make GitIdentifiers filesystem tests account for unavailable POSIX attributes, symbolic-link creation privileges, and platform-specific link target paths.</action>
       <action type="fix" dev="ggregory" due-to="w15115, Gary Gregory">Preserve buffered Base16 decoding state on zero-length input to prevent incorrect decoded bytes and ArrayIndexOutOfBoundsException (#464).</action>
+      <action type="fix" dev="ggregory" due-to="w15115">Md5Crypt.md5Crypt() validates both prefix delimiters for supplied and generated salts and matches custom prefixes literally (#465).</action>
       <!-- ADD -->
       <!-- UPDATE -->
       <action type="update" dev="ggregory" due-to="Gary Gregory">Bump org.apache.commons:commons-parent from 105 to 108.</action>

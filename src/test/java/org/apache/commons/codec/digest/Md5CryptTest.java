@@ -24,13 +24,26 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
+import java.util.Random;
 import java.util.concurrent.ThreadLocalRandom;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 @Timeout(3) // Try to avoid occasional hang when testing
 class Md5CryptTest {
+
+    /**
+     * Creates a fresh key because a successful call clears the input array.
+     *
+     * @return The key bytes.
+     */
+    private static byte[] newKey() {
+        return "secret".getBytes(StandardCharsets.UTF_8);
+    }
 
     @Test
     void testCtorDeprecated() {
@@ -70,6 +83,30 @@ class Md5CryptTest {
         assertTrue(Md5Crypt.md5Crypt("secret".getBytes(), (String) null).matches("^\\$1\\$[a-zA-Z0-9./]{0,8}\\$.{1,}$"));
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = { "$1$", "$apr1$", "$(1)$" })
+    void testMd5CryptGeneratedSalt(final String prefix) {
+        final String salt = prefix + B64.getRandomSalt(8, new Random(465));
+        final String hash = Md5Crypt.md5Crypt(newKey(), null, prefix, new Random(465));
+        assertEquals(Md5Crypt.md5Crypt(newKey(), salt, prefix), hash);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "", "$", "$$", "apr1", "$apr1", "apr1$" })
+    void testMd5CryptInvalidPrefix(final String prefix) {
+        assertThrows(IllegalArgumentException.class, () -> Md5Crypt.md5Crypt(newKey(), prefix + "abcd", prefix));
+        assertThrows(IllegalArgumentException.class, () -> Md5Crypt.md5Crypt(newKey(), null, prefix));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "$1.$", "$(1)$", "$a\\Eb$" })
+    void testMd5CryptLiteralPrefix(final String prefix) {
+        final String salt = prefix + "abcd";
+        final String hash = Md5Crypt.md5Crypt(newKey(), salt, prefix);
+        assertTrue(hash.startsWith(salt + "$"));
+        assertEquals(hash, Md5Crypt.md5Crypt(newKey(), hash, prefix));
+    }
+
     @Test
     void testMd5CryptLongInput() {
         assertEquals("$1$1234$MoxekaNNUgfPRVqoeYjCD/", Crypt.crypt("12345678901234567890", "$1$1234"));
@@ -78,6 +115,18 @@ class Md5CryptTest {
     @Test
     void testMd5CryptNullData() {
         assertThrows(NullPointerException.class, () -> Md5Crypt.md5Crypt((byte[]) null));
+    }
+
+    @Test
+    void testMd5CryptNullPrefix() {
+        assertThrows(NullPointerException.class, () -> Md5Crypt.md5Crypt(newKey(), "$1$abcd", null));
+        assertThrows(NullPointerException.class, () -> Md5Crypt.md5Crypt(newKey(), null, null));
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "$1.$, $1X$abcd", "$(1)$, $1$abcd", "$1$, abcd" })
+    void testMd5CryptPrefixMismatch(final String prefix, final String salt) {
+        assertThrows(IllegalArgumentException.class, () -> Md5Crypt.md5Crypt(newKey(), salt, prefix));
     }
 
     @Test

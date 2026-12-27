@@ -206,49 +206,59 @@ public class Md5Crypt {
     }
 
     /**
-     * Generates a libc6 crypt() "$1$" or Apache htpasswd "$apr1$" hash value.
+     * Generates an MD5-based crypt hash with the specified salt prefix.
+     *
      * <p>
-     * See {@link Crypt#crypt(String, String)} or {@link #apr1Crypt(String, String)} for details. We use {@link SecureRandom by default}.
+     * See {@link #md5Crypt(byte[], String, String, Random)} for details on how the salt is extracted.
      * </p>
      *
      * @param keyBytes The plaintext bytes to hash. Each array element is set to {@code 0} before returning.
-     * @param salt     The real salt value without prefix or "rounds=". The salt may be null, in which case a salt is generated for you using {@link SecureRandom}.
-     * @param prefix   The salt prefix {@value #APR1_PREFIX}, {@value #MD5_PREFIX}.
+     * @param salt     The prefixed salt or a complete hash, or {@code null} to generate an eight-character salt using {@link SecureRandom}.
+     * @param prefix   The literal salt prefix, such as {@value #MD5_PREFIX} or {@value #APR1_PREFIX}. It must be at least three characters long and start and
+     *                 end with {@code $}.
      * @return The hash value.
-     * @throws IllegalArgumentException Thrown if the salt does not match the allowed pattern.
+     * @throws IllegalArgumentException Thrown if the prefix or salt is invalid.
      * @throws IllegalArgumentException Thrown if a {@link NoSuchAlgorithmException} is caught.
+     * @throws NullPointerException Thrown if {@code keyBytes} or {@code prefix} is {@code null}.
      */
     public static String md5Crypt(final byte[] keyBytes, final String salt, final String prefix) {
         return md5Crypt(keyBytes, salt, prefix, new SecureRandom());
     }
 
     /**
-     * Generates a libc6 crypt() "$1$" or Apache htpasswd "$apr1$" hash value.
+     * Generates an MD5-based crypt hash with the specified salt prefix.
+     *
      * <p>
-     * See {@link Crypt#crypt(String, String)} or {@link #apr1Crypt(String, String)} for details.
+     * Use {@value #MD5_PREFIX} for libc crypt() or {@value #APR1_PREFIX} for Apache htpasswd. Custom prefixes are matched literally.
+     * </p>
+     *
+     * <p>
+     * A supplied salt must start with {@code prefix} followed by at least one character from {@code [./a-zA-Z0-9]}. Only the first eight consecutive salt
+     * characters are used. Any remaining text is ignored, so a complete hash can be supplied as the salt.
      * </p>
      *
      * @param keyBytes The plaintext bytes to hash. Each array element is set to {@code 0} before returning.
-     * @param salt     The real salt value without prefix or "rounds=". The salt may be null, in which case a salt is generated for you using {@link SecureRandom}.
-     * @param prefix   The salt prefix {@value #APR1_PREFIX}, {@value #MD5_PREFIX}.
-     * @param random   The instance of {@link Random} to use for generating the salt. Consider using {@link SecureRandom} for more secure salts.
+     * @param salt     The prefixed salt or a complete hash, or {@code null} to generate an eight-character salt using {@code random}.
+     * @param prefix   The literal salt prefix. It must be at least three characters long and start and end with {@code $}, even when the salt is generated.
+     * @param random   The random number generator used only when {@code salt} is {@code null}. Consider using {@link SecureRandom} for more secure salts.
      * @return The hash value.
-     * @throws IllegalArgumentException Thrown if the salt or prefix does not match the allowed pattern.
+     * @throws IllegalArgumentException Thrown if the prefix or salt is invalid.
      * @throws IllegalArgumentException Thrown if a {@link NoSuchAlgorithmException} is caught.
+     * @throws NullPointerException Thrown if {@code keyBytes} or {@code prefix} is {@code null}, or if both {@code salt} and {@code random} are {@code null}.
      * @since 1.12
      */
     public static String md5Crypt(final byte[] keyBytes, final String salt, final String prefix, final Random random) {
         final int keyLen = keyBytes.length;
+        Objects.requireNonNull(prefix, "prefix");
+        if (prefix.length() < 3 || prefix.charAt(0) != '$' || prefix.charAt(prefix.length() - 1) != '$') {
+            throw new IllegalArgumentException("Invalid prefix value: " + prefix);
+        }
         // Extract the real salt from the given string which can be a complete hash string.
         final String saltString;
         if (salt == null) {
             saltString = B64.getRandomSalt(8, random);
         } else {
-            Objects.requireNonNull(prefix, "prefix");
-            if (prefix.length() < 3 || prefix.charAt(0) != '$' && prefix.charAt(prefix.length() - 1) != '$') {
-                throw new IllegalArgumentException("Invalid prefix value: " + prefix);
-            }
-            final Pattern p = Pattern.compile("^" + prefix.replace("$", "\\$") + "([\\.\\/a-zA-Z0-9]{1,8}).*");
+            final Pattern p = Pattern.compile("^" + Pattern.quote(prefix) + "([\\.\\/a-zA-Z0-9]{1,8}).*");
             final Matcher m = p.matcher(salt);
             if (!m.find()) {
                 throw new IllegalArgumentException("Invalid salt value: " + salt);
