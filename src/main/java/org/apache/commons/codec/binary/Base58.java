@@ -28,18 +28,19 @@ import java.util.function.BiConsumer;
  * commonly used in Bitcoin and other blockchain systems.
  * </p>
  * <p>
- * Encoding and decoding produce results when EOF is signaled.
+ * Encoding and decoding produce results when EOF is signaled. Each leading zero byte is encoded as the first character of the configured alphabet.
  * </p>
  * <p>
  * Decoding rejects input longer than a configurable maximum ({@link #DEFAULT_MAX_DECODE_LENGTH} encoded bytes by default, see
  * {@link Builder#setMaxDecodeLength(int)}). Encoding rejects binary input longer than {@link #DEFAULT_MAX_ENCODE_LENGTH} bytes by default; configure it with
  * {@link Builder#setMaxEncodeLength(int)}. These limits apply to the total input across all chunks in an operation. Even with a higher configured limit,
- * the codec rejects input longer than {@code Integer.MAX_VALUE - 8} bytes.
+ * the codec rejects input longer than {@code Integer.MAX_VALUE - 8} bytes. Encoding and {@link #getEncodedLength(byte[])} also require the unsigned input
+ * value to fit in {@link Integer#MAX_VALUE} bits.
  * </p>
  *
  * <p>
- * Memory usage is proportional to the accumulated input and conversion output. Encoded output can exceed the decode limit, so configure both limits
- * appropriately for larger trusted values.
+ * Encoding and decoding take quadratic time in the worst case. Memory usage is proportional to the accumulated input and conversion output. Encoded
+ * output can exceed the decode limit, so configure both limits appropriately for larger trusted values.
  * </p>
  * <p>
  * This class is thread-safe for read operations but the Context object used during encoding/decoding should not be shared between threads.
@@ -152,8 +153,8 @@ public class Base58 extends BaseNCodec {
          * Sets the maximum number of binary bytes accepted by a single encode operation.
          *
          * <p>
-         * Defaults to {@link Base58#DEFAULT_MAX_ENCODE_LENGTH}. The input buffer limit of {@code Integer.MAX_VALUE - 8} bytes still applies.
-         * {@link Base58#getEncodedLength(byte[])} enforces the same limits as encoding.
+         * Defaults to {@link Base58#DEFAULT_MAX_ENCODE_LENGTH}. The input buffer limit of {@code Integer.MAX_VALUE - 8} bytes and the limit of
+         * {@link Integer#MAX_VALUE} significant bits still apply. {@link Base58#getEncodedLength(byte[])} enforces the same limits as encoding.
          * </p>
          *
          * @param maxEncodeLength The maximum accepted binary input length; must be positive.
@@ -174,6 +175,21 @@ public class Base58 extends BaseNCodec {
 
     private static final int DECODING_TABLE_LENGTH = 256;
     private static final int ENCODING_TABLE_LENGTH = 58;
+
+    /**
+     * The number of Base58 digits in one group.
+     */
+    private static final int GROUP_DIGITS = 5;
+
+    /**
+     * The radix of each group, 58<sup>5</sup>.
+     */
+    private static final int GROUP_RADIX = 656_356_768;
+
+    /**
+     * The number of whole bits that always fit in a group, since 2<sup>29</sup> &lt; 58<sup>5</sup> &lt; 2<sup>30</sup>.
+     */
+    private static final int GROUP_BITS = 29;
 
     /**
      * The base-58 logarithm of 2 multiplied by 2<sup>32</sup> and rounded down.
@@ -293,6 +309,42 @@ public class Base58 extends BaseNCodec {
         if (length > MAX_INPUT_LENGTH - accumulatedLength) {
             throw new IllegalArgumentException("Base58 input too large to accumulate: " + ((long) accumulatedLength + length) + " bytes.");
         }
+    }
+
+    /**
+     * Gets the output size for a nonzero value represented by groups of Base58 digits.
+     *
+     * @param leadingZeros The number of leading zero bytes.
+     * @param groupCount The number of groups in use.
+     * @param topGroup The most significant group, which contributes one to five digits.
+     * @return The number of bytes in the encoded result.
+     * @throws OutOfMemoryError Thrown if the result exceeds {@link Integer#MAX_VALUE} bytes.
+     */
+    static int getEncodedBufferSize(final int leadingZeros, final int groupCount, final int topGroup) {
+        long size = leadingZeros + (long) (groupCount - 1) * GROUP_DIGITS + 1;
+        for (int top = topGroup; top >= ENCODING_TABLE_LENGTH; top /= ENCODING_TABLE_LENGTH) {
+            size++;
+        }
+        if (size > Integer.MAX_VALUE) {
+            throw new OutOfMemoryError("Unable to allocate array size: " + size);
+        }
+        return (int) size;
+    }
+
+    /**
+     * Gets an upper bound on the number of groups needed to encode a nonzero unsigned value.
+     *
+     * @param length The number of bytes after skipping leading zeros.
+     * @param firstByte The first nonzero byte.
+     * @return The required work array capacity in groups.
+     * @throws ArithmeticException Thrown if the magnitude exceeds the bit length supported by {@link #getEncodedLength(byte[])}.
+     */
+    static int getEncodeGroupCapacity(final int length, final byte firstByte) {
+        final long bits = (length - 1L) * Byte.SIZE + Integer.SIZE - Integer.numberOfLeadingZeros(firstByte & 0xff);
+        if (bits > Integer.MAX_VALUE) {
+            throw new ArithmeticException("BigInteger would overflow supported range");
+        }
+        return (int) ((bits + GROUP_BITS - 1) / GROUP_BITS);
     }
 
     /**
@@ -449,26 +501,70 @@ public class Base58 extends BaseNCodec {
     }
 
     /**
-     * Converts accumulated binary data to Base58 encoding.
+     * Converts accumulated binary data to Base58 at EOF.
+     *
      * <p>
-     * Uses BigInteger arithmetic to convert the binary data to Base58. Leading zeros in the binary data are represented as the first character in the Base58
-     * alphabet.
+     * The encoder skips leading zero bytes and reads the input as unsigned 32-bit words, most significant word first. For each word, it multiplies the
+     * accumulated value by 2<sup>32</sup> and adds the word. The work array stores groups of five Base58 digits, least significant group first.
+     * Each intermediate value is less than 58<sup>5</sup> times 2<sup>32</sup>, so it fits in a signed {@code long}.
+     * </p>
+     *
+     * <p>
+     * Writes the digits directly into the context buffer from right to left. Each leading zero byte contributes one copy of the first alphabet character.
      * </p>
      *
      * @param accumulate The binary data to encode.
      * @param context    The context for this encoding operation.
-     * @return The buffer containing the encoded data.
+     * @throws ArithmeticException Thrown if the input magnitude exceeds the supported bit length.
+     * @throws OutOfMemoryError Thrown if the encoded result cannot fit in a byte array.
      */
-    private byte[] convertToBase58(final byte[] accumulate, final Context context) {
-        final StringBuilder base58 = getStringBuilder(accumulate);
-        final byte[] encodedBytes = new byte[base58.length()];
-        for (int i = 0; i < encodedBytes.length; i++) {
-            encodedBytes[i] = (byte) base58.charAt(encodedBytes.length - 1 - i);
+    private void convertToBase58(final byte[] accumulate, final Context context) {
+        int zeros = 0;
+        while (zeros < accumulate.length && accumulate[zeros] == 0) {
+            zeros++;
         }
-        final byte[] buffer = ensureBufferSize(encodedBytes.length, context);
-        System.arraycopy(encodedBytes, 0, buffer, context.pos, encodedBytes.length);
-        context.pos += encodedBytes.length;
-        return buffer;
+        if (zeros == accumulate.length) {
+            // The accumulated input is already in the context buffer and has exactly the required size.
+            Arrays.fill(accumulate, encodeTable[0]);
+            context.pos = zeros;
+            return;
+        }
+        final int length = accumulate.length - zeros;
+        final int[] groups = new int[getEncodeGroupCapacity(length, accumulate[zeros])];
+        int used = 0;
+        // Only the first input word can have fewer than four bytes.
+        int wordSize = (length - 1) % Integer.BYTES + 1;
+        for (int i = zeros; i < accumulate.length;) {
+            final int end = i + wordSize;
+            long carry = 0;
+            while (i < end) {
+                carry = carry << Byte.SIZE | (accumulate[i++] & 0xff);
+            }
+            wordSize = Integer.BYTES;
+            for (int j = 0; j < used; j++) {
+                final long value = (long) groups[j] << Integer.SIZE | carry;
+                groups[j] = (int) (value % GROUP_RADIX);
+                carry = value / GROUP_RADIX;
+            }
+            while (carry != 0) {
+                groups[used++] = (int) (carry % GROUP_RADIX);
+                carry /= GROUP_RADIX;
+            }
+        }
+        final int size = getEncodedBufferSize(zeros, used, groups[used - 1]);
+        final byte[] buffer = ensureBufferSize(size, context);
+        final int firstDigit = context.pos + zeros;
+        int pos = context.pos + size;
+        for (int i = 0; i < used; i++) {
+            int group = groups[i];
+            final int digits = Math.min(GROUP_DIGITS, pos - firstDigit);
+            for (int j = 0; j < digits; j++) {
+                buffer[--pos] = encodeTable[group % ENCODING_TABLE_LENGTH];
+                group /= ENCODING_TABLE_LENGTH;
+            }
+        }
+        Arrays.fill(buffer, context.pos, firstDigit, encodeTable[0]);
+        context.pos += size;
     }
 
     /**
@@ -498,6 +594,8 @@ public class Base58 extends BaseNCodec {
      * @param offset  The offset in the array to start from.
      * @param length  The number of bytes to encode, or negative to signal EOF.
      * @param context The context for this encoding operation.
+     * @throws IllegalArgumentException Thrown if the accumulated input exceeds an input size limit.
+     * @throws ArithmeticException Thrown if the unsigned input value requires more than {@link Integer#MAX_VALUE} bits.
      */
     @Override
     void encode(final byte[] array, final int offset, final int length, final Context context) {
@@ -536,38 +634,6 @@ public class Base58 extends BaseNCodec {
             return leadingZeros + maxDigits;
         }
         return leadingZeros + minDigits;
-    }
-
-    /**
-     * Gets the Base58 string representation of the given binary data.
-     * <p>
-     * Converts binary data to a BigInteger and divides by 58 repeatedly to get the Base58 digits. Handles leading zeros by counting them and appending the first
-     * character in the Base58 alphabet for each leading zero byte.
-     * </p>
-     *
-     * @param accumulate The binary data to convert.
-     * @return A StringBuilder with the Base58 representation (not yet reversed).
-     */
-    private StringBuilder getStringBuilder(final byte[] accumulate) {
-        BigInteger value = new BigInteger(1, accumulate);
-        int leadingZeros = 0;
-        for (final byte b : accumulate) {
-            if (b != 0) {
-                break;
-            }
-            leadingZeros++;
-        }
-        final StringBuilder base58 = new StringBuilder();
-        while (value.signum() > 0) {
-            final BigInteger[] divRem = value.divideAndRemainder(BASE);
-            base58.append((char) (encodeTable[divRem[1].intValue()] & 0xff));
-            value = divRem[0];
-        }
-        final char zero = (char) (encodeTable[0] & 0xff);
-        for (int i = 0; i < leadingZeros; i++) {
-            base58.append(zero);
-        }
-        return base58;
     }
 
     /**

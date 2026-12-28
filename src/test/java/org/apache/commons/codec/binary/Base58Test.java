@@ -207,6 +207,15 @@ public class Base58Test {
         }
     }
 
+    @ParameterizedTest
+    @CsvSource({ "1, 1", "57, 1", "58, 2", "3364, 3", "195112, 4", "656356767, 5" })
+    void testEncodedBufferSizeLimit(final int topGroup, final int topDigits) {
+        // Nine full groups and one partial or full group, with enough leading zeros to reach the array length limit.
+        final int zeros = Integer.MAX_VALUE - 45 - topDigits;
+        assertEquals(Integer.MAX_VALUE, Base58.getEncodedBufferSize(zeros, 10, topGroup));
+        assertThrows(OutOfMemoryError.class, () -> Base58.getEncodedBufferSize(zeros + 1, 10, topGroup));
+    }
+
     @Test
     void testEncodedLength() {
         final Base58 codec = new Base58();
@@ -260,6 +269,51 @@ public class Base58Test {
         assertEquals(exponent, codec.getEncodedLength(BaseNCodec.toUnsignedBytes(power.subtract(BigInteger.ONE))));
         assertEquals(exponent + 1, codec.getEncodedLength(BaseNCodec.toUnsignedBytes(power)));
         assertEquals(exponent + 1, codec.getEncodedLength(BaseNCodec.toUnsignedBytes(power.add(BigInteger.ONE))));
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = { 4, 5, 6, 9, 10, 11, 15, 20, 40, 255, 11_185 })
+    void testEncodeDigitGroups(final int exponent) {
+        final Base58 codec = new Base58();
+        final BigInteger power = BigInteger.valueOf(58).pow(exponent);
+        final byte[] below = new byte[exponent];
+        Arrays.fill(below, (byte) 'z');
+        assertArrayEquals(below, codec.encode(BaseNCodec.toUnsignedBytes(power.subtract(BigInteger.ONE))));
+
+        final byte[] expected = new byte[exponent + 1];
+        Arrays.fill(expected, (byte) '1');
+        expected[0] = '2';
+        assertArrayEquals(expected, codec.encode(BaseNCodec.toUnsignedBytes(power)));
+        expected[exponent] = '2';
+        assertArrayEquals(expected, codec.encode(BaseNCodec.toUnsignedBytes(power.add(BigInteger.ONE))));
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = { 1, 0x7f, 0x80, 0xff })
+    void testEncodeGroupCapacityLimit(final int firstByte) {
+        // The largest whole number of bytes fits exactly in 74,051,160 groups of 29 bits. Up to seven more bits fit in one additional group.
+        final int extraByte = firstByte < 0x80 ? 1 : 0;
+        final int limit = Integer.MAX_VALUE / Byte.SIZE + extraByte;
+        assertEquals(74_051_160 + extraByte, Base58.getEncodeGroupCapacity(limit, (byte) firstByte));
+        assertThrows(ArithmeticException.class, () -> Base58.getEncodeGroupCapacity(limit + 1, (byte) firstByte));
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = { 0, 1, 2, 3, 4, 5, 7, 8, 9, 15, 16, 17 })
+    void testEncodeUnsignedWords(final int length) {
+        final byte[] alphabet = new byte[58];
+        for (int i = 0; i < alphabet.length; i++) {
+            alphabet[i] = (byte) (0x80 + i);
+        }
+        final Base58 codec = Base58.builder().setEncodeTable(alphabet).get();
+        final byte[] input = new byte[3 + length];
+        Arrays.fill(input, 3, input.length, (byte) 0xff);
+        final byte[] original = input.clone();
+        final byte[] encoded = codec.encode(input);
+        assertArrayEquals(original, input);
+        assertEquals(codec.getEncodedLength(input), encoded.length);
+        assertArrayEquals(new byte[] { alphabet[0], alphabet[0], alphabet[0] }, Arrays.copyOf(encoded, 3));
+        assertArrayEquals(original, codec.decode(encoded));
     }
 
     @Test
