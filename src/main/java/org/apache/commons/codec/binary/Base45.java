@@ -435,6 +435,7 @@ public class Base45 extends BaseNCodec {
      *
      * @param array The byte array to encode (used only for its length).
      * @return The number of Base45 characters that would be produced by encoding {@code array}.
+     * @throws NullPointerException Thrown if {@code array} is {@code null}.
      */
     @Override
     public long getEncodedLength(final byte[] array) {

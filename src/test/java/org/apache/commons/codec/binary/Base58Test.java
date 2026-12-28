@@ -18,6 +18,7 @@
 package org.apache.commons.codec.binary;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -221,12 +222,29 @@ public class Base58Test {
         }
     }
 
-    @Test
-    void testEncodedLengthLimit() {
-        final Base58 codec = Base58.builder().setMaxEncodeLength(10).get();
-        assertEquals(10, codec.getEncodedLength(new byte[10]));
-        assertThrows(IllegalArgumentException.class, () -> codec.getEncodedLength(new byte[11]));
-        assertEquals(11, Base58.builder().setMaxEncodeLength(11).get().getEncodedLength(new byte[11]));
+    @ParameterizedTest
+    @ValueSource(ints = { 0, 1, Integer.MAX_VALUE - 8 })
+    void testEncodedLengthAccumulationLimit(final int accumulated) {
+        // Exercise the shared limit without allocating a multi-gigabyte input array.
+        final int remaining = Integer.MAX_VALUE - 8 - accumulated;
+        assertDoesNotThrow(() -> Base58.checkLength(remaining, accumulated, Integer.MAX_VALUE, "encode"));
+        assertThrows(IllegalArgumentException.class, () -> Base58.checkLength(remaining + 1, accumulated, Integer.MAX_VALUE, "encode"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = { 1, 10, Base58.DEFAULT_MAX_ENCODE_LENGTH, Base58.DEFAULT_MAX_ENCODE_LENGTH + 1 })
+    void testEncodedLengthLimit(final int limit) {
+        final Base58 codec = Base58.builder().setMaxEncodeLength(limit).get();
+        final byte[] input = new byte[limit];
+        // The last byte needs two digits, so the output may exceed the input limit.
+        input[limit - 1] = 58;
+        final long encodedLength = codec.getEncodedLength(input);
+        assertEquals(limit + 1, encodedLength);
+        assertEquals(codec.encode(input).length, encodedLength);
+
+        final byte[] tooLong = new byte[limit + 1];
+        assertThrows(IllegalArgumentException.class, () -> codec.encode(tooLong));
+        assertThrows(IllegalArgumentException.class, () -> codec.getEncodedLength(tooLong));
     }
 
     @Test

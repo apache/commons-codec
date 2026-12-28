@@ -33,8 +33,13 @@ import java.util.function.BiConsumer;
  * <p>
  * Decoding rejects input longer than a configurable maximum ({@link #DEFAULT_MAX_DECODE_LENGTH} encoded bytes by default, see
  * {@link Builder#setMaxDecodeLength(int)}). Encoding rejects binary input longer than {@link #DEFAULT_MAX_ENCODE_LENGTH} bytes by default; configure it with
- * {@link Builder#setMaxEncodeLength(int)}. These limits apply to the total input across all chunks in an operation. Memory usage is proportional to the
- * accumulated input and conversion output. Encoded output can exceed the decode limit; configure both limits appropriately for larger trusted values.
+ * {@link Builder#setMaxEncodeLength(int)}. These limits apply to the total input across all chunks in an operation. Even with a higher configured limit,
+ * the codec rejects input longer than {@code Integer.MAX_VALUE - 8} bytes.
+ * </p>
+ *
+ * <p>
+ * Memory usage is proportional to the accumulated input and conversion output. Encoded output can exceed the decode limit, so configure both limits
+ * appropriately for larger trusted values.
  * </p>
  * <p>
  * This class is thread-safe for read operations but the Context object used during encoding/decoding should not be shared between threads.
@@ -125,8 +130,9 @@ public class Base58 extends BaseNCodec {
 
         /**
          * Sets the maximum number of encoded bytes accepted by a single decode operation.
+         *
          * <p>
-         * Defaults to {@link Base58#DEFAULT_MAX_DECODE_LENGTH}. Pass {@link Integer#MAX_VALUE} to effectively disable the limit for trusted input.
+         * Defaults to {@link Base58#DEFAULT_MAX_DECODE_LENGTH}. The input buffer limit of {@code Integer.MAX_VALUE - 8} bytes still applies.
          * </p>
          *
          * @param maxDecodeLength The maximum accepted encoded input length; must be positive.
@@ -144,8 +150,10 @@ public class Base58 extends BaseNCodec {
 
         /**
          * Sets the maximum number of binary bytes accepted by a single encode operation.
+         *
          * <p>
-         * Defaults to {@link Base58#DEFAULT_MAX_ENCODE_LENGTH}. Pass {@link Integer#MAX_VALUE} to effectively disable the limit for trusted input.
+         * Defaults to {@link Base58#DEFAULT_MAX_ENCODE_LENGTH}. The input buffer limit of {@code Integer.MAX_VALUE - 8} bytes still applies.
+         * {@link Base58#getEncodedLength(byte[])} enforces the same limits as encoding.
          * </p>
          *
          * @param maxEncodeLength The maximum accepted binary input length; must be positive.
@@ -168,9 +176,14 @@ public class Base58 extends BaseNCodec {
     private static final int ENCODING_TABLE_LENGTH = 58;
 
     /**
+     * Maximum number of input bytes the codec can accumulate in a single operation.
+     */
+    private static final int MAX_INPUT_LENGTH = Integer.MAX_VALUE - 8;
+
+    /**
      * The default maximum number of encoded bytes accepted by a single decode operation: {@value}.
      * <p>
-     * Use {@link Builder#setMaxDecodeLength(int)} to raise (or effectively disable) the limit for trusted input.
+     * Use {@link Builder#setMaxDecodeLength(int)} to raise the limit for trusted input.
      * </p>
      *
      * @since 1.23.0
@@ -180,7 +193,7 @@ public class Base58 extends BaseNCodec {
     /**
      * The default maximum number of binary bytes accepted by a single encode operation: {@value}.
      * <p>
-     * Use {@link Builder#setMaxEncodeLength(int)} to raise (or effectively disable) the limit for trusted input.
+     * Use {@link Builder#setMaxEncodeLength(int)} to raise the limit for trusted input.
      * </p>
      *
      * @since 1.23.0
@@ -260,6 +273,24 @@ public class Base58 extends BaseNCodec {
     }
 
     /**
+     * Checks the total input size against the configured limit and the input buffer limit.
+     *
+     * @param length            The number of new input bytes.
+     * @param accumulatedLength The number of input bytes already buffered.
+     * @param maximum           The configured input limit in bytes.
+     * @param operation         The operation name for the exception message.
+     * @throws IllegalArgumentException Thrown if the total input size exceeds either limit.
+     */
+    static void checkLength(final int length, final int accumulatedLength, final int maximum, final String operation) {
+        if (length > maximum - accumulatedLength) {
+            throw new IllegalArgumentException("Base58 input exceeds the maximum " + operation + " length of " + maximum + " bytes.");
+        }
+        if (length > MAX_INPUT_LENGTH - accumulatedLength) {
+            throw new IllegalArgumentException("Base58 input too large to accumulate: " + ((long) accumulatedLength + length) + " bytes.");
+        }
+    }
+
+    /**
      * Gets the decode table that matches the given encode table.
      *
      * @param encodeTable that is used to determine decode lookup table.
@@ -301,12 +332,6 @@ public class Base58 extends BaseNCodec {
         this.maxEncodeLength = builder.getMaxEncodeLength();
     }
 
-    private void checkLength(final int length, final int accumulatedLength, final int maximum, final String operation) {
-        if (length > maximum - accumulatedLength) {
-            throw new IllegalArgumentException("Base58 input exceeds the maximum " + operation + " length of " + maximum + " bytes.");
-        }
-    }
-
     private void code(final byte[] array, final int offset, final int length, final Context context, final int maximum, final String operation,
             final BiConsumer<byte[], Context> consumer) {
         if (context.eof) {
@@ -326,14 +351,11 @@ public class Base58 extends BaseNCodec {
         }
         final int accumulated = context.ibitWorkArea;
         checkLength(length, accumulated, maximum, operation);
-        if (length > Integer.MAX_VALUE - 8 - accumulated) {
-            throw new IllegalArgumentException("Base58 input too large to accumulate: " + ((long) accumulated + length) + " bytes.");
-        }
         final int required = accumulated + length;
         byte[] buffer = context.buffer != null ? context.buffer : EMPTY_BYTE_ARRAY;
         if (required > buffer.length) {
             // Grow geometrically to amortize copying across chunks.
-            buffer = Arrays.copyOf(buffer, (int) Math.min(Math.max((long) buffer.length * 2, required), Math.min(maximum, Integer.MAX_VALUE - 8L)));
+            buffer = Arrays.copyOf(buffer, (int) Math.min(Math.max((long) buffer.length * 2, required), Math.min(maximum, MAX_INPUT_LENGTH)));
         }
         System.arraycopy(array, offset, buffer, accumulated, length);
         context.buffer = buffer;
@@ -357,7 +379,7 @@ public class Base58 extends BaseNCodec {
      *
      * @param base58  The Base58 encoded data.
      * @param context The context for this decoding operation.
-     * @throws IllegalArgumentException Thrown if the Base58 data contains invalid characters or is longer than the configured maximum decode length.
+     * @throws IllegalArgumentException Thrown if the Base58 data contains invalid characters or exceeds an input limit.
      */
     private void convertFromBase58(final byte[] base58, final Context context) {
         checkLength(base58.length, 0, maxDecodeLength, "decode");
@@ -479,13 +501,17 @@ public class Base58 extends BaseNCodec {
 
     /**
      * Gets the number of Base58 characters needed to encode the supplied array.
+     *
      * <p>
-     * The length depends on the input bytes, including leading zeros. This method observes the configured maximum encode length.
+     * The length depends on the input bytes, including leading zeros. This method checks the same input limits as {@link #encode(byte[])} before
+     * converting the input to Base58.
      * </p>
      *
      * @param array The binary input to encode.
      * @return The number of Base58 characters that encoding the array produces.
-     * @throws IllegalArgumentException Thrown if the input exceeds the configured maximum encode length.
+     * @throws NullPointerException     Thrown if {@code array} is {@code null}.
+     * @throws IllegalArgumentException Thrown if the input exceeds the configured maximum encode length or {@code Integer.MAX_VALUE - 8} bytes.
+     * @throws ArithmeticException      Thrown if the unsigned input value exceeds the range supported by {@link BigInteger}.
      * @since 1.23.0
      */
     @Override

@@ -350,10 +350,10 @@ class BaseNCodecTest {
         assertEquals(blocks * 6, Base64.builder().setLineLength(4).get().getEncodedLengthWithPadding(length));
     }
 
-    @Test
-    void testGetEncodedLengthNull() {
-        assertThrows(NullPointerException.class, () -> new Base32().getEncodedLength(null));
-        assertThrows(NullPointerException.class, () -> new Base64().getEncodedLength(null));
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("org.apache.commons.codec.binary.BaseNCodecInputStreamTest#codecs")
+    void testGetEncodedLengthNull(final String name, final BaseNCodec encoder) {
+        assertThrows(NullPointerException.class, () -> encoder.getEncodedLength(null), name);
     }
 
     @ParameterizedTest
