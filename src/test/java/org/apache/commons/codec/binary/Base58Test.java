@@ -26,6 +26,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
+import java.math.BigInteger;
 import java.nio.ByteBuffer;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
@@ -114,6 +115,7 @@ public class Base58Test {
         final byte[] data = { 0, 0, 1 };
         final byte[] encoded = base58.encode(data);
         assertEquals("221", new String(encoded, StandardCharsets.US_ASCII));
+        assertEquals(encoded.length, base58.getEncodedLength(data));
         assertArrayEquals(data, base58.decode(encoded));
     }
 
@@ -247,6 +249,19 @@ public class Base58Test {
         assertThrows(IllegalArgumentException.class, () -> codec.getEncodedLength(tooLong));
     }
 
+    @ParameterizedTest
+    @ValueSource(ints = { 1, 2, 5, 10, 11, 43, 256, 1024, 11_187, 15_681, 20_624 })
+    void testEncodedLengthPowerBoundaries(final int exponent) {
+        // 58^11187 is the largest power of 58 that fits in the default 8192-byte input limit.
+        // 58^15681 is just below 2^91859. Rounding the upper bound's conversion factor down would undercount at the power.
+        // 58^20624 is just above 2^120815. Rounding the lower bound's conversion factor up would overcount just below the power.
+        final BigInteger power = BigInteger.valueOf(58).pow(exponent);
+        final Base58 codec = Base58.builder().setMaxEncodeLength(Integer.MAX_VALUE).get();
+        assertEquals(exponent, codec.getEncodedLength(BaseNCodec.toUnsignedBytes(power.subtract(BigInteger.ONE))));
+        assertEquals(exponent + 1, codec.getEncodedLength(BaseNCodec.toUnsignedBytes(power)));
+        assertEquals(exponent + 1, codec.getEncodedLength(BaseNCodec.toUnsignedBytes(power.add(BigInteger.ONE))));
+    }
+
     @Test
     void testHexEncoding() {
         final String hexString = "48656c6c6f20576f726c6421";
@@ -291,8 +306,10 @@ public class Base58Test {
         final byte[] binary = fromHex(hex.trim());
         final String base58 = expectedBase58.trim();
         final byte[] base58Bytes = base58.getBytes(StandardCharsets.US_ASCII);
-        assertArrayEquals(base58Bytes, new Base58().encode(binary), "encode failed for hex=" + hex.trim());
-        assertArrayEquals(binary, new Base58().decode(base58Bytes), "decode failed for base58=" + base58);
+        final Base58 codec = new Base58();
+        assertEquals(base58Bytes.length, codec.getEncodedLength(binary));
+        assertArrayEquals(base58Bytes, codec.encode(binary), "encode failed for hex=" + hex.trim());
+        assertArrayEquals(binary, codec.decode(base58Bytes), "decode failed for base58=" + base58);
     }
 
     @Test

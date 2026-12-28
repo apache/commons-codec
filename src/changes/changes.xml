@@ -82,6 +82,7 @@ The <action> type attribute can be add,update,fix,remove.
       <action type="fix" dev="ggregory" due-to="Gary Gregory">Prevent integer overflow in BaseNCodec.getEncodedLength(byte[]) when rounding large input lengths up to a whole number of blocks.</action>
       <action type="fix" dev="ggregory" due-to="Gary Gregory">Exclude omitted padding from Base64.getEncodedLength(byte[]) for URL-safe and custom alphabets so Base64.encodeBase64() accepts URL-safe output that fits maxResultSize.</action>
       <action type="fix" dev="ggregory" due-to="Gary Gregory">Enforce the same input size limits in Base58.getEncodedLength(byte[]) and Base58.encode(byte[]) before converting the input.</action>
+      <action type="fix" dev="ggregory" due-to="Gary Gregory">Optimize Base58.getEncodedLength(byte[]) to compute the exact length without constructing the encoded representation.</action>
       <!-- ADD -->
       <!-- UPDATE -->
       <action type="update" dev="ggregory" due-to="Gary Gregory">Bump org.apache.commons:commons-parent from 105 to 108.</action>

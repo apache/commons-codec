@@ -176,6 +176,11 @@ public class Base58 extends BaseNCodec {
     private static final int ENCODING_TABLE_LENGTH = 58;
 
     /**
+     * The base-58 logarithm of 2 multiplied by 2<sup>32</sup> and rounded down.
+     */
+    private static final long SCALED_LOG_58_2 = 733_182_183L;
+
+    /**
      * Maximum number of input bytes the codec can accumulate in a single operation.
      */
     private static final int MAX_INPUT_LENGTH = Integer.MAX_VALUE - 8;
@@ -503,8 +508,8 @@ public class Base58 extends BaseNCodec {
      * Gets the number of Base58 characters needed to encode the supplied array.
      *
      * <p>
-     * The length depends on the input bytes, including leading zeros. This method checks the same input limits as {@link #encode(byte[])} before
-     * converting the input to Base58.
+     * The length depends on the unsigned value of the input. Each leading zero byte contributes one additional character. This method checks the same
+     * input limits as {@link #encode(byte[])} and computes the exact length without constructing the encoded representation.
      * </p>
      *
      * @param array The binary input to encode.
@@ -517,7 +522,20 @@ public class Base58 extends BaseNCodec {
     @Override
     public long getEncodedLength(final byte[] array) {
         checkLength(array.length, 0, maxEncodeLength, "encode");
-        return getStringBuilder(array).length();
+        final BigInteger value = new BigInteger(1, array);
+        final int bits = value.bitLength();
+        if (bits == 0) {
+            return array.length;
+        }
+        final long leadingZeros = array.length - (bits + 7L) / Byte.SIZE;
+        // For a positive b-bit value, the base-2 logarithm lies in [b - 1, b). Round the conversion factor down for the lower bound and up for the upper.
+        // The resulting base-58 interval has width (SCALED_LOG_58_2 + b) / 2^32 < 1 for any positive int b, so it can cross at most one digit boundary.
+        final int minDigits = 1 + (int) ((bits - 1) * SCALED_LOG_58_2 >>> Integer.SIZE);
+        final int maxDigits = 1 + (int) (bits * (SCALED_LOG_58_2 + 1) >>> Integer.SIZE);
+        if (minDigits != maxDigits && value.compareTo(BASE.pow(minDigits)) >= 0) {
+            return leadingZeros + maxDigits;
+        }
+        return leadingZeros + minDigits;
     }
 
     /**
