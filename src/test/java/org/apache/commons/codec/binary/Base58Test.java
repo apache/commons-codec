@@ -272,6 +272,20 @@ public class Base58Test {
     }
 
     @ParameterizedTest
+    @CsvSource({
+        // The bit length alone determines the digit count.
+        "000001, 3", "000080, 4", "0000ff, 4", "00000100, 4",
+        // Values immediately below and at 58^4 (0xacad10) have the same bit length and the high bit set.
+        "acad0f, 4", "acad10, 5", "0000acad0f, 6", "0000acad10, 7"
+    })
+    void testEncodedLengthUnsignedMagnitude(final String hex, final int expectedLength) {
+        final byte[] input = fromHex(hex);
+        final Base58 codec = new Base58();
+        assertEquals(expectedLength, codec.getEncodedLength(input));
+        assertEquals(expectedLength, codec.encode(input).length);
+    }
+
+    @ParameterizedTest
     @ValueSource(ints = { 4, 5, 6, 9, 10, 11, 15, 20, 40, 255, 11_185 })
     void testEncodeDigitGroups(final int exponent) {
         final Base58 codec = new Base58();

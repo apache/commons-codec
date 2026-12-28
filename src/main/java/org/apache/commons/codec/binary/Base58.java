@@ -312,6 +312,36 @@ public class Base58 extends BaseNCodec {
     }
 
     /**
+     * Counts the leading zero bytes, each of which contributes one encoded character.
+     *
+     * @param array The input bytes.
+     * @return The number of leading zero bytes.
+     */
+    private static int countLeadingZeros(final byte[] array) {
+        int zeros = 0;
+        while (zeros < array.length && array[zeros] == 0) {
+            zeros++;
+        }
+        return zeros;
+    }
+
+    /**
+     * Gets the number of significant bits after skipping leading zero bytes.
+     *
+     * @param length The number of significant bytes.
+     * @param firstByte The first nonzero byte.
+     * @return The bit length of the unsigned input.
+     * @throws ArithmeticException Thrown if the input needs more than {@link Integer#MAX_VALUE} bits.
+     */
+    private static int getBitLength(final int length, final byte firstByte) {
+        final long bits = (length - 1L) * Byte.SIZE + Integer.SIZE - Integer.numberOfLeadingZeros(firstByte & 0xff);
+        if (bits > Integer.MAX_VALUE) {
+            throw new ArithmeticException("BigInteger would overflow supported range");
+        }
+        return (int) bits;
+    }
+
+    /**
      * Gets the output size for a nonzero value represented by groups of Base58 digits.
      *
      * @param leadingZeros The number of leading zero bytes.
@@ -340,10 +370,7 @@ public class Base58 extends BaseNCodec {
      * @throws ArithmeticException Thrown if the magnitude exceeds the bit length supported by {@link #getEncodedLength(byte[])}.
      */
     static int getEncodeGroupCapacity(final int length, final byte firstByte) {
-        final long bits = (length - 1L) * Byte.SIZE + Integer.SIZE - Integer.numberOfLeadingZeros(firstByte & 0xff);
-        if (bits > Integer.MAX_VALUE) {
-            throw new ArithmeticException("BigInteger would overflow supported range");
-        }
+        final long bits = getBitLength(length, firstByte);
         return (int) ((bits + GROUP_BITS - 1) / GROUP_BITS);
     }
 
@@ -519,10 +546,7 @@ public class Base58 extends BaseNCodec {
      * @throws OutOfMemoryError Thrown if the encoded result cannot fit in a byte array.
      */
     private void convertToBase58(final byte[] accumulate, final Context context) {
-        int zeros = 0;
-        while (zeros < accumulate.length && accumulate[zeros] == 0) {
-            zeros++;
-        }
+        final int zeros = countLeadingZeros(accumulate);
         if (zeros == accumulate.length) {
             // The accumulated input is already in the context buffer and has exactly the required size.
             Arrays.fill(accumulate, encodeTable[0]);
@@ -610,30 +634,35 @@ public class Base58 extends BaseNCodec {
      * input limits as {@link #encode(byte[])} and computes the exact length without constructing the encoded representation.
      * </p>
      *
+     * <p>
+     * For a nonzero input, the method computes lower and upper bounds on the digit count from the bit length of the unsigned value. If the bounds differ,
+     * it uses {@link BigInteger} to compare the value with the power of 58 that separates the two digit counts.
+     * </p>
+     *
      * @param array The binary input to encode.
-     * @return The number of Base58 characters that encoding the array produces.
+     * @return The exact number of Base58 characters, which can exceed {@link Integer#MAX_VALUE}.
      * @throws NullPointerException     Thrown if {@code array} is {@code null}.
      * @throws IllegalArgumentException Thrown if the input exceeds the configured maximum encode length or {@code Integer.MAX_VALUE - 8} bytes.
-     * @throws ArithmeticException      Thrown if the unsigned input value exceeds the range supported by {@link BigInteger}.
+     * @throws ArithmeticException      Thrown if the unsigned input value requires more than {@link Integer#MAX_VALUE} bits.
      * @since 1.23.0
      */
     @Override
     public long getEncodedLength(final byte[] array) {
         checkLength(array.length, 0, maxEncodeLength, "encode");
-        final BigInteger value = new BigInteger(1, array);
-        final int bits = value.bitLength();
-        if (bits == 0) {
-            return array.length;
+        final int zeros = countLeadingZeros(array);
+        if (zeros == array.length) {
+            return zeros;
         }
-        final long leadingZeros = array.length - (bits + 7L) / Byte.SIZE;
+        final int bits = getBitLength(array.length - zeros, array[zeros]);
         // For a positive b-bit value, the base-2 logarithm lies in [b - 1, b). Round the conversion factor down for the lower bound and up for the upper.
         // The resulting base-58 interval has width (SCALED_LOG_58_2 + b) / 2^32 < 1 for any positive int b, so it can cross at most one digit boundary.
         final int minDigits = 1 + (int) ((bits - 1) * SCALED_LOG_58_2 >>> Integer.SIZE);
         final int maxDigits = 1 + (int) (bits * (SCALED_LOG_58_2 + 1) >>> Integer.SIZE);
-        if (minDigits != maxDigits && value.compareTo(BASE.pow(minDigits)) >= 0) {
-            return leadingZeros + maxDigits;
+        if (minDigits == maxDigits) {
+            return (long) zeros + minDigits;
         }
-        return leadingZeros + minDigits;
+        final BigInteger value = new BigInteger(1, array);
+        return (long) zeros + (value.compareTo(BASE.pow(minDigits)) >= 0 ? maxDigits : minDigits);
     }
 
     /**

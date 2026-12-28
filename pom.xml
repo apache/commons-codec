@@ -86,6 +86,12 @@ limitations under the License.
       <artifactId>junit-pioneer</artifactId>
       <scope>test</scope>
     </dependency>
+    <dependency>
+      <groupId>org.openjdk.jmh</groupId>
+      <artifactId>jmh-core</artifactId>
+      <version>${commons.jmh.version}</version>
+      <scope>test</scope>
+    </dependency>
   </dependencies>
   <properties>
     <maven.compiler.source>1.8</maven.compiler.source>
@@ -209,6 +215,7 @@ limitations under the License.
         <artifactId>maven-javadoc-plugin</artifactId>
         <configuration>
           <source>${maven.compiler.source}</source>
+          <excludePackageNames>org.apache.commons.codec.jmh</excludePackageNames>
         </configuration>
       </plugin>
       <plugin>
@@ -284,6 +291,55 @@ limitations under the License.
     </plugins>
   </reporting>
   <profiles>
+    <!-- Run JMH with mvn -Pbenchmark clean test. Commons Parent supplies the runner and the optional -Dbenchmark filter. -->
+    <profile>
+      <id>benchmark</id>
+      <build>
+        <!-- Keep the generated JMH classes separate from normal IDE and Maven test output. -->
+        <directory>target/benchmark</directory>
+        <plugins>
+          <plugin>
+            <artifactId>maven-checkstyle-plugin</artifactId>
+            <configuration>
+              <excludes>**/jmh_generated/**</excludes>
+            </configuration>
+          </plugin>
+          <plugin>
+            <artifactId>maven-compiler-plugin</artifactId>
+            <executions>
+              <execution>
+                <id>default-testCompile</id>
+                <configuration>
+                  <annotationProcessorPaths>
+                    <path>
+                      <groupId>org.openjdk.jmh</groupId>
+                      <artifactId>jmh-generator-annprocess</artifactId>
+                      <version>${commons.jmh.version}</version>
+                    </path>
+                  </annotationProcessorPaths>
+                </configuration>
+              </execution>
+            </executions>
+          </plugin>
+          <plugin>
+            <groupId>org.codehaus.mojo</groupId>
+            <artifactId>exec-maven-plugin</artifactId>
+            <executions>
+              <execution>
+                <id>benchmark</id>
+                <configuration>
+                  <!-- Fail the build if a benchmark fails. -->
+                  <arguments combine.children="append">
+                    <argument>-foe</argument>
+                    <argument>true</argument>
+                  </arguments>
+                </configuration>
+              </execution>
+            </executions>
+          </plugin>
+        </plugins>
+      </build>
+    </profile>
     <profile>
 	  <!-- Java 8 only -->
       <id>java-8</id>
