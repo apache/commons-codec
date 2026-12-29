@@ -112,6 +112,27 @@ public class BaseNCodecOutputStreamTest extends AbstractBaseNOutputStreamTest {
         assertEquals(0, sink.size());
     }
 
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("org.apache.commons.codec.binary.BaseNCodecInputStreamTest#codecs")
+    void testCloseDoesNotSuppressSameException(final String name, final BaseNCodec codec) throws IOException {
+        final byte[] decoded = { 0, 1, 2, 3, 4, 5, 6 };
+        final byte[] encoded = codec.encode(decoded);
+        for (final boolean encode : new boolean[] { false, true }) {
+            final IOException failure = new IOException("Flush and close failure");
+            final TrackingOutputStream sink = new TrackingOutputStream();
+            sink.onFirstFlush = () -> {
+                throw failure;
+            };
+            sink.onFirstClose = sink.onFirstFlush;
+            final OutputStream stream = new BaseNCodecOutputStream<>(sink, codec, encode);
+            stream.write(encode ? decoded : encoded);
+            assertSame(failure, assertThrows(IOException.class, stream::close));
+            assertEquals(0, failure.getSuppressed().length);
+            stream.close();
+            assertClosedOnce(stream, sink, encode ? encoded : decoded);
+        }
+    }
+
     @Test
     void testCloseFailureAfterSuccessfulConversion() throws IOException {
         final IOException closeFailure = new IOException("close");

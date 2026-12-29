@@ -100,6 +100,18 @@ public class BaseNCodecOutputStream<C extends BaseNCodec, T extends BaseNCodecOu
         }
     }
 
+    /**
+     * Closes the underlying stream if present.
+     *
+     * @param stream The underlying stream, which may be null.
+     * @throws IOException Thrown if closing the stream fails.
+     */
+    private static void closeIfNotNull(final OutputStream stream) throws IOException {
+        if (stream != null) {
+            stream.close();
+        }
+    }
+
     private final boolean doEncode;
     private final C baseNCodec;
     private final byte[] singleByte = new byte[1];
@@ -148,7 +160,9 @@ public class BaseNCodecOutputStream<C extends BaseNCodec, T extends BaseNCodecOu
      * </p>
      *
      * <p>
-     * The underlying stream is closed even if final conversion or flushing fails. If closing also fails, its exception is suppressed on the original exception.
+     * This method attempts to close the underlying stream even if final conversion or flushing fails. If closing also fails, the original exception is
+     * rethrown with the close failure {@link Throwable#addSuppressed(Throwable) suppressed}. If both operations throw the same exception instance,
+     * this method rethrows it unchanged.
      * </p>
      *
      * @throws IOException Thrown if final conversion, flushing, or closing the underlying stream fails.
@@ -159,10 +173,21 @@ public class BaseNCodecOutputStream<C extends BaseNCodec, T extends BaseNCodecOu
         if (!closed.compareAndSet(false, true)) {
             return;
         }
-        try (OutputStream outputStream = out) { // NOPMD
+        final OutputStream outputStream = out;
+        try {
             eof();
             flush();
+        } catch (final Throwable failure) {
+            try {
+                closeIfNotNull(outputStream);
+            } catch (final Throwable closeFailure) {
+                if (closeFailure != failure) {
+                    failure.addSuppressed(closeFailure);
+                }
+            }
+            throw failure;
         }
+        closeIfNotNull(outputStream);
     }
 
     /**
