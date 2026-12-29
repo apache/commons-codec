@@ -20,10 +20,11 @@ package org.apache.commons.codec.binary;
 import java.io.OutputStream;
 
 /**
- * Provides <a href="https://datatracker.ietf.org/doc/html/rfc9285">RFC 9285 Base45</a> encoding in a streaming fashion (unlimited size).
+ * Encodes or decodes <a href="https://datatracker.ietf.org/doc/html/rfc9285">RFC 9285 Base45</a> data written to an output stream.
+ *
  * <p>
- * <strong>Note:</strong> Call {@link #close()} or {@link #eof()} after the last byte has been written; otherwise the final
- * partial block will be omitted and the resulting data will be incomplete.
+ * After the last write, call {@link #close()} to finish the final block and close the underlying stream. To keep the underlying stream open, call
+ * {@link #eof()} followed by {@link #flush()}. Further nonempty writes throw {@link java.io.IOException}.
  * </p>
  *
  * @see Base45

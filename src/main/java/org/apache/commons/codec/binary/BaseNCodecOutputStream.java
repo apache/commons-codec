@@ -28,20 +28,27 @@ import org.apache.commons.codec.binary.BaseNCodec.Context;
 import org.apache.commons.codec.binary.BaseNCodecOutputStream.AbstractBuilder;
 
 /**
- * Abstract superclass for Base-N output streams.
+ * Encodes or decodes Base-N data written to an output stream.
+ *
  * <p>
- * To write the EOF marker without closing the stream, call {@link #eof()} or use an <a href="https://commons.apache.org/proper/commons-io/">Apache Commons
- * IO</a>
- * <a href= "https://commons.apache.org/proper/commons-io/apidocs/org/apache/commons/io/output/CloseShieldOutputStream.html" >CloseShieldOutputStream</a>.
+ * Call {@link #close()} after the last write to finish conversion, flush the result, and close the underlying stream. To write the result without
+ * closing the underlying stream, call {@link #eof()} followed by {@link #flush()}. Subsequent nonempty writes throw {@link IOException}.
+ * </p>
+ *
+ * <p>
+ * To keep the underlying stream open when closing this stream, wrap the underlying stream in an Apache Commons IO
+ * <a href="https://commons.apache.org/proper/commons-io/apidocs/org/apache/commons/io/output/CloseShieldOutputStream.html">CloseShieldOutputStream</a>.
  * </p>
  *
  * @param <C> A BaseNCodec subclass.
- * @param <T> A BaseNCodecInputStream subclass.
- * @param <B> A subclass.
+ * @param <T> A BaseNCodecOutputStream subclass.
+ * @param <B> The builder subclass.
+ * @since 1.5
  * @see Base16OutputStream
  * @see Base32OutputStream
+ * @see Base45OutputStream
+ * @see Base58OutputStream
  * @see Base64OutputStream
- * @since 1.5
  */
 public class BaseNCodecOutputStream<C extends BaseNCodec, T extends BaseNCodecOutputStream<C, T, B>, B extends AbstractBuilder<T, C, B>>
         extends FilterOutputStream {
@@ -67,18 +74,18 @@ public class BaseNCodecOutputStream<C extends BaseNCodec, T extends BaseNCodecOu
         }
 
         /**
-         * Gets the input stream.
+         * Gets the output stream.
          *
-         * @return The input stream.
+         * @return The output stream.
          */
         protected OutputStream getOutputStream() {
             return outputStream;
         }
 
         /**
-         * Sets the input stream.
+         * Sets the output stream.
          *
-         * @param outputStream The input stream.
+         * @param outputStream The output stream.
          * @return {@code this} instance.
          */
         public B setOutputStream(final OutputStream outputStream) {
@@ -91,6 +98,12 @@ public class BaseNCodecOutputStream<C extends BaseNCodec, T extends BaseNCodecOu
     private final C baseNCodec;
     private final byte[] singleByte = new byte[1];
     private final Context context = new Context();
+
+    /** Whether closing has started, even if final conversion, flushing, or closing the underlying stream fails. */
+    private boolean closed;
+
+    /** Tracks explicit EOF separately from codec EOF, which lenient decoding can reach at padding. */
+    private boolean eofSignaled;
 
     /**
      * Constructs a new instance.
@@ -121,20 +134,22 @@ public class BaseNCodecOutputStream<C extends BaseNCodec, T extends BaseNCodecOu
     }
 
     /**
-     * Closes this output stream and releases any system resources associated with the stream.
+     * Finishes conversion, flushes the result, and closes the underlying stream.
+     *
      * <p>
      * The underlying stream is closed even if final conversion or flushing fails. If closing also fails, its exception is suppressed on the original exception.
-     * </p>
-     * <p>
-     * To write the EOF marker without closing the stream, call {@link #eof()} or use an <a href="https://commons.apache.org/proper/commons-io/">Apache Commons
-     * IO</a>
-     * <a href= "https://commons.apache.org/proper/commons-io/apidocs/org/apache/commons/io/output/CloseShieldOutputStream.html" >CloseShieldOutputStream</a>.
+     * Subsequent calls to this method have no effect, even if the first call failed.
      * </p>
      *
-     * @throws IOException Thrown if an I/O error occurs.
+     * @throws IOException Thrown if final conversion, flushing, or closing the underlying stream fails.
+     * @see #eof()
      */
     @Override
     public void close() throws IOException {
+        if (closed) {
+            return;
+        }
+        closed = true;
         try (OutputStream outputStream = out) { // NOPMD
             eof();
             flush();
@@ -142,17 +157,25 @@ public class BaseNCodecOutputStream<C extends BaseNCodec, T extends BaseNCodecOu
     }
 
     /**
-     * Notifies the decoder or encoder of EOF (-1).
+     * Signals end of input to the codec without flushing or closing the underlying stream.
+     *
+     * <p>
+     * Call {@link #flush()} to write any final output. Repeated calls to this method have no effect. Once EOF is signaled, nonempty writes throw
+     * {@link IOException}, even if final conversion failed.
+     * </p>
      *
      * @throws IOException Thrown when a problem is detected processing data.
      * @since 1.11
      */
     public void eof() throws IOException {
-        BaseNCodec.code(doEncode, baseNCodec, singleByte, 0, EOF, context);
+        if (!eofSignaled) {
+            eofSignaled = true;
+            BaseNCodec.code(doEncode, baseNCodec, singleByte, 0, EOF, context);
+        }
     }
 
     /**
-     * Flushes this output stream and forces any buffered output bytes to be written out to the stream.
+     * Writes available output and flushes the underlying stream. This method does not signal end of input.
      *
      * @throws IOException Thrown if an I/O error occurs.
      */
@@ -200,10 +223,14 @@ public class BaseNCodecOutputStream<C extends BaseNCodec, T extends BaseNCodecOu
     /**
      * Writes {@code len} bytes from {@code array} starting at {@code offset} to this output stream.
      *
+     * <p>
+     * After {@link #eof()} or {@link #close()}, nonempty writes fail. A valid zero-length write has no effect.
+     * </p>
+     *
      * @param array  The source byte array.
      * @param offset The starting offset in {@code array}.
      * @param len    The number of bytes to write.
-     * @throws IOException               Thrown if an I/O error occurs.
+     * @throws IOException               Thrown for a nonempty write after {@link #eof()} or {@link #close()}, or if an I/O error occurs.
      * @throws NullPointerException      Thrown if {@code array} is {@code null}.
      * @throws IndexOutOfBoundsException Thrown if {@code offset} or {@code len} is negative, or if {@code len} exceeds {@code array.length - offset}.
      */
@@ -214,6 +241,9 @@ public class BaseNCodecOutputStream<C extends BaseNCodec, T extends BaseNCodecOu
             throw new IndexOutOfBoundsException();
         }
         if (len > 0) {
+            if (closed || eofSignaled) {
+                throw new IOException("Cannot write after EOF or close");
+            }
             BaseNCodec.code(doEncode, baseNCodec, array, offset, len, context);
             flush(false);
         }
@@ -223,7 +253,7 @@ public class BaseNCodecOutputStream<C extends BaseNCodec, T extends BaseNCodecOu
      * Writes the specified {@code byte} to this output stream.
      *
      * @param i source byte.
-     * @throws IOException Thrown if an I/O error occurs.
+     * @throws IOException Thrown after {@link #eof()} or {@link #close()}, or if an I/O error occurs.
      */
     @Override
     public void write(final int i) throws IOException {

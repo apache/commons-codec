@@ -27,7 +27,11 @@ import org.apache.commons.codec.binary.BaseNCodecOutputStream.AbstractBuilder; /
  *
  * <p>
  * This stream encodes by default. Use {@link Builder#setEncode(boolean) setEncode(false)} to enable decoding.
- * When decoding, call {@link #eof()} or {@link #close()} to complete validation of the final digit.
+ * </p>
+ *
+ * <p>
+ * After the last write, call {@link #eof()} or {@link #close()}. This completes validation of the final digit when decoding.
+ * Further nonempty writes throw {@link java.io.IOException}.
  * </p>
  *
  * @since 1.15

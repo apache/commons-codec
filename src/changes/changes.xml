@@ -87,6 +87,7 @@ The <action> type attribute can be add,update,fix,remove.
       <action type="fix" dev="ggregory" due-to="Gary Gregory">Optimize Base58.getEncodedLength(byte[]) to avoid BigInteger arithmetic when the bit length determines the number of Base58 digits.</action>
       <action type="fix" dev="ggregory" due-to="Gary Gregory">Reject entries outside the range -1 to 57 in Base58.Builder.setDecodeTable(byte[]), restore the decode table for the current alphabet when passed null, and use the decode table to identify leading zero digits.</action>
       <action type="fix" dev="ggregory" due-to="Gary Gregory">Stop Base58InputStream from reading more data or returning incomplete results after exceeding the cumulative encode or decode input limit.</action>
+      <action type="fix" dev="ggregory" due-to="Gary Gregory">Make BaseNCodecOutputStream.close() idempotent and reject nonempty writes after eof() or close() with IOException.</action>
       <!-- ADD -->
       <!-- UPDATE -->
       <action type="update" dev="ggregory" due-to="Gary Gregory">Bump org.apache.commons:commons-parent from 105 to 108.</action>
