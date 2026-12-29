@@ -31,6 +31,7 @@ import java.util.Arrays;
 import org.apache.commons.io.IOUtils;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /**
@@ -182,6 +183,40 @@ class Base58ChunkedAccumulationTest {
     }
 
     @ParameterizedTest
+    @CsvSource({ "false, 3, 1", "true, 3, 1", "false, 4, 0", "true, 4, 0", "false, 5, 2", "true, 5, 2" })
+    void testInputStreamLimitFailureIsTerminal(final boolean encode, final int chunkSize, final int remaining) throws IOException {
+        // A retry used to convert "2225" (middle chunk rejected), "2223" (last chunk rejected), or "45" (first chunk rejected).
+        final ByteArrayInputStream source = new ByteArrayInputStream(StringUtils.getBytesUsAscii("2223345")) {
+            @Override
+            public synchronized int read(final byte[] bytes, final int offset, final int length) {
+                assertTrue(available() > remaining, "Unexpected source read after the rejected chunk");
+                return super.read(bytes, offset, Math.min(length, chunkSize));
+            }
+        };
+        final Base58 codec = Base58.builder().setMaxEncodeLength(4).setMaxDecodeLength(4).get();
+        try (Base58InputStream stream = Base58InputStream.builder().setInputStream(source).setEncode(encode).setBaseNCodec(codec).get()) {
+            final IOException failure = assertThrows(IOException.class, stream::read);
+            assertTrue(failure.getCause() instanceof IllegalArgumentException);
+            assertEquals(0, stream.available());
+            assertEquals(remaining, source.available());
+            final byte[] buffer = { 1, 2, 3 };
+            final IOException retry = assertThrows(IOException.class, () -> stream.read(buffer, 1, 1));
+            assertEquals(failure.getMessage(), retry.getMessage());
+            assertTrue(retry.getCause() instanceof IllegalArgumentException);
+            assertEquals(0, stream.available());
+            assertEquals(0, stream.read(buffer, buffer.length, 0));
+            assertEquals(0, stream.skip(0));
+            assertThrows(IndexOutOfBoundsException.class, () -> stream.read(buffer, 1, Integer.MAX_VALUE));
+            assertThrows(NullPointerException.class, () -> stream.read(null, 0, 1));
+            assertThrows(IOException.class, stream::read);
+            assertThrows(IOException.class, () -> stream.read(buffer));
+            assertThrows(IOException.class, () -> stream.skip(1));
+            assertArrayEquals(new byte[] { 1, 2, 3 }, buffer);
+            assertEquals(remaining, source.available());
+        }
+    }
+
+    @ParameterizedTest
     @ValueSource(booleans = { false, true })
     void testIrregularChunksAtLimit(final boolean encode) throws IOException {
         final Base58 codec = Base58.builder().setMaxDecodeLength(10).setMaxEncodeLength(10).get();
@@ -204,5 +239,20 @@ class Base58ChunkedAccumulationTest {
         assertEquals(10, context.ibitWorkArea);
         BaseNCodec.code(encode, codec, input, 0, -1, context);
         assertArrayEquals(expected, drain(codec, context));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = { false, true })
+    void testOutputStreamCanContinueAfterLimitFailure(final boolean encode) throws IOException {
+        final byte[] data = StringUtils.getBytesUsAscii("2225");
+        final Base58 codec = Base58.builder().setMaxEncodeLength(4).setMaxDecodeLength(4).get();
+        final ByteArrayOutputStream sink = new ByteArrayOutputStream();
+        try (Base58OutputStream stream = Base58OutputStream.builder().setOutputStream(sink).setEncode(encode).setBaseNCodec(codec).get()) {
+            stream.write(data, 0, 3);
+            assertThrows(IOException.class, () -> stream.write(StringUtils.getBytesUsAscii("334")));
+            stream.write(data[3]);
+            assertEquals(0, sink.size());
+        }
+        assertArrayEquals(encode ? codec.encode(data) : codec.decode(data), sink.toByteArray());
     }
 }

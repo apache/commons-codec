@@ -27,6 +27,7 @@ import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayOutputStream;
+import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.PipedInputStream;
@@ -43,7 +44,7 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 
 /**
- * Tests bounds checks, EOF handling, and availability shared by all Base-N input streams.
+ * Tests bounds checks, EOF handling, availability, and source failures shared by all Base-N input streams.
  */
 class BaseNCodecInputStreamTest {
 
@@ -247,10 +248,7 @@ class BaseNCodecInputStreamTest {
     private static byte[] readAll(final InputStream stream, final int readSize) throws IOException {
         final ByteArrayOutputStream output = new ByteArrayOutputStream();
         if (readSize == 0) {
-            int value;
-            while ((value = stream.read()) != -1) {
-                output.write(value);
-            }
+            readSingleBytes(stream, output);
         } else {
             final byte[] buffer = new byte[readSize < 0 ? -readSize : readSize + 2];
             final int offset = readSize < 0 ? 0 : 1;
@@ -269,6 +267,16 @@ class BaseNCodecInputStreamTest {
             }
         }
         return output.toByteArray();
+    }
+
+    /**
+     * Appends bytes one at a time so the caller retains any output produced before a source failure.
+     */
+    private static void readSingleBytes(final InputStream stream, final ByteArrayOutputStream output) throws IOException {
+        int value;
+        while ((value = stream.read()) != -1) {
+            output.write(value);
+        }
     }
 
     static Stream<Arguments> strictInvalidInputs() {
@@ -387,6 +395,39 @@ class BaseNCodecInputStreamTest {
                         assertEquals(0, stream.skip(Long.MAX_VALUE));
                         assertFinished(stream, source);
                     }
+                }
+            }
+        }
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("codecs")
+    void testInputStreamSourceFailureCanBeRetried(final String name, final BaseNCodec codec) throws IOException {
+        final byte[] decoded = payload(15);
+        final byte[] encoded = codec.encode(decoded);
+        for (final boolean encode : new boolean[] { false, true }) {
+            for (final int failOnRead : new int[] { 1, 2 }) {
+                final EofTrackingInputStream source = new EofTrackingInputStream(encode ? decoded : encoded, 2, true);
+                // Match the cause of a codec error to verify that a source failure remains retryable.
+                final IOException failure = new IOException("Source failure", new IllegalArgumentException());
+                final InputStream input = new FilterInputStream(source) {
+                    private int calls;
+
+                    @Override
+                    public int read(final byte[] bytes, final int offset, final int length) throws IOException {
+                        if (++calls == failOnRead) {
+                            throw failure;
+                        }
+                        return super.read(bytes, offset, length);
+                    }
+                };
+                try (InputStream stream = newStream(input, codec, encode)) {
+                    final ByteArrayOutputStream output = new ByteArrayOutputStream();
+                    assertSame(failure, assertThrows(IOException.class, () -> readSingleBytes(stream, output)));
+                    assertAvailable(1, stream, source);
+                    readSingleBytes(stream, output);
+                    assertArrayEquals(encode ? encoded : decoded, output.toByteArray());
+                    assertFinished(stream, source);
                 }
             }
         }

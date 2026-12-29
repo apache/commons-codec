@@ -20,36 +20,37 @@ package org.apache.commons.codec.binary;
 import java.io.OutputStream;
 
 /**
- * Provides Base58 encoding through a stream interface.
+ * Encodes or decodes Base58 data written to an output stream.
  *
  * <p>
- * The default behavior of Base58InputStream is to decode, and the default behavior of Base58OutputStream is to encode. The builder can select either
- * behavior with {@code setEncode(boolean)}.
+ * The stream encodes by default. Use {@link Builder#setEncode(boolean) setEncode(false)} to decode instead. Results are available only after EOF.
  * </p>
  *
  * <p>
- * Results are available only after EOF. Decoding accepts at most
- * {@link Base58#DEFAULT_MAX_DECODE_LENGTH} encoded bytes by default and throws {@link java.io.IOException} when an input chunk would exceed the cumulative
- * limit. To configure the limit, pass a codec built with {@link Base58.Builder#setMaxDecodeLength(int)} to the stream builder's
- * {@code setBaseNCodec(Base58)} method.
+ * By default, decoding accepts up to {@link Base58#DEFAULT_MAX_DECODE_LENGTH} encoded bytes and encoding accepts up to
+ * {@link Base58#DEFAULT_MAX_ENCODE_LENGTH} binary bytes. To change these cumulative limits, pass a codec configured with
+ * {@link Base58.Builder#setMaxDecodeLength(int)} or {@link Base58.Builder#setMaxEncodeLength(int)} to the stream builder's
+ * {@link Builder#setBaseNCodec setBaseNCodec(Base58)} method.
  * </p>
  *
  * <p>
- * Encoding accepts at most {@link Base58#DEFAULT_MAX_ENCODE_LENGTH} binary bytes by default and throws {@link java.io.IOException} when an input chunk would
- * exceed that cumulative limit. Configure it with {@link Base58.Builder#setMaxEncodeLength(int)} on the codec passed to {@code setBaseNCodec(Base58)}.
+ * A write that would exceed the cumulative input limit throws {@link java.io.IOException} and rejects the entire write. Previously accepted input
+ * remains buffered. The caller can write more data within the remaining limit or finish the conversion.
  * </p>
+ *
  * <p>
  * The complete input is retained until EOF. Memory usage is proportional to the accumulated input and conversion output. Configure both input limits
- * appropriately for larger trusted values; encoded output can exceed the decode limit.
+ * appropriately for larger trusted values because encoded output can exceed the decode limit.
  * </p>
  *
  * <p>
- * Close the output stream or call {@link #eof()} after the last write to complete conversion.
+ * Close the output stream to complete the conversion, or call {@link #eof()} followed by {@link #flush()} to write the result without closing the stream.
  * </p>
  *
- * @see Base58
- * @see <a href="https://datatracker.ietf.org/doc/html/draft-msporny-base58-03">The Base58 Encoding Scheme draft-msporny-base58-03</a>
  * @since 1.22.0
+ * @see Base58
+ * @see Base58InputStream
+ * @see <a href="https://datatracker.ietf.org/doc/html/draft-msporny-base58-03">The Base58 Encoding Scheme draft-msporny-base58-03</a>
  */
 public class Base58OutputStream extends BaseNCodecOutputStream<Base58, Base58OutputStream, Base58OutputStream.Builder> {
 

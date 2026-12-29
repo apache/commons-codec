@@ -17,35 +17,39 @@
 
 package org.apache.commons.codec.binary;
 
+import java.io.IOException;
 import java.io.InputStream;
 
 /**
- * Provides Base58 decoding through a stream interface.
+ * Decodes or encodes Base58 data read from an input stream.
  *
  * <p>
- * The default behavior of Base58InputStream is to decode, and the default behavior of Base58OutputStream is to encode. The builder can select either
- * behavior with {@code setEncode(boolean)}.
+ * The stream decodes by default. Use {@link Builder#setEncode(boolean) setEncode(true)} to encode instead. Results are available only after the
+ * underlying stream reaches EOF.
  * </p>
  *
  * <p>
- * Results are available only after EOF. Decoding accepts at most
- * {@link Base58#DEFAULT_MAX_DECODE_LENGTH} encoded bytes by default and throws {@link java.io.IOException} when an input chunk would exceed the cumulative
- * limit. To configure the limit, pass a codec built with {@link Base58.Builder#setMaxDecodeLength(int)} to the stream builder's
- * {@code setBaseNCodec(Base58)} method.
+ * By default, decoding accepts up to {@link Base58#DEFAULT_MAX_DECODE_LENGTH} encoded bytes and encoding accepts up to
+ * {@link Base58#DEFAULT_MAX_ENCODE_LENGTH} binary bytes. To change these cumulative limits, pass a codec configured with
+ * {@link Base58.Builder#setMaxDecodeLength(int)} or {@link Base58.Builder#setMaxEncodeLength(int)} to the stream builder's
+ * {@link Builder#setBaseNCodec setBaseNCodec(Base58)} method.
  * </p>
  *
  * <p>
- * Encoding accepts at most {@link Base58#DEFAULT_MAX_ENCODE_LENGTH} binary bytes by default and throws {@link java.io.IOException} when an input chunk would
- * exceed that cumulative limit. Configure it with {@link Base58.Builder#setMaxEncodeLength(int)} on the codec passed to {@code setBaseNCodec(Base58)}.
+ * If a chunk would bring the total input above the limit, the stream throws {@link IOException} and discards the accumulated input. The underlying stream has
+ * already supplied the rejected chunk. Subsequent nonempty reads and positive skips throw {@link IOException} without reading the underlying stream
+ * again. {@link #available()} returns zero. Zero-length reads and {@code skip(0)} still return zero.
  * </p>
+ *
  * <p>
  * The complete input is retained until EOF. Memory usage is proportional to the accumulated input and conversion output. Configure both input limits
- * appropriately for larger trusted values; encoded output can exceed the decode limit.
+ * appropriately for larger trusted values because encoded output can exceed the decode limit.
  * </p>
  *
- * @see Base58
- * @see <a href="https://datatracker.ietf.org/doc/html/draft-msporny-base58-03">The Base58 Encoding Scheme draft-msporny-base58-03</a>
  * @since 1.22.0
+ * @see Base58
+ * @see Base58OutputStream
+ * @see <a href="https://datatracker.ietf.org/doc/html/draft-msporny-base58-03">The Base58 Encoding Scheme draft-msporny-base58-03</a>
  */
 public class Base58InputStream extends BaseNCodecInputStream<Base58, Base58InputStream, Base58InputStream.Builder> {
 

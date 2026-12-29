@@ -100,6 +100,9 @@ public class BaseNCodecInputStream<C extends BaseNCodec, T extends BaseNCodecInp
     private final byte[] buf;
     private final Context context = new Context();
 
+    /** The input limit failure that prevents further reads from the source. */
+    private IOException inputLimitFailure;
+
     /**
      * Constructs a new instance.
      *
@@ -136,14 +139,40 @@ public class BaseNCodecInputStream<C extends BaseNCodec, T extends BaseNCodecInp
      * has been consumed. This method does not read from or query the underlying stream.
      * </p>
      *
-     * @return {@code 0} if the codec has reached EOF and no buffered output remains, {@code 1} otherwise.
+     * @return {@code 0} after an input limit failure or when the codec has reached EOF and no buffered output remains, {@code 1} otherwise.
      * @throws IOException Thrown if an I/O error occurs.
      * @since 1.7
      */
     @Override
     public int available() throws IOException {
+        if (inputLimitFailure != null) {
+            return 0;
+        }
         // Report EOF only after all buffered output has been consumed.
         return context.eof && !baseNCodec.hasData(context) ? 0 : 1;
+    }
+
+    /**
+     * Reads and processes the next chunk or signals EOF to the codec.
+     *
+     * @throws IOException Thrown if the source read fails, the codec rejects the input, or a previous chunk exceeded the input limit.
+     */
+    private void fillBuffer() throws IOException {
+        if (inputLimitFailure != null) {
+            throw new IOException(inputLimitFailure.getMessage(), inputLimitFailure.getCause());
+        }
+        final int count = in.read(buf);
+        try {
+            BaseNCodec.code(doEncode, baseNCodec, buf, 0, count, context);
+        } catch (final IOException e) {
+            // Base58 only rejects input before EOF when its cumulative input limit is exceeded.
+            // The source has already advanced past the rejected chunk, making retries unsafe.
+            if (count > 0 && baseNCodec instanceof Base58) {
+                inputLimitFailure = e;
+                context.buffer = null;
+            }
+            throw e;
+        }
     }
 
     /**
@@ -213,6 +242,10 @@ public class BaseNCodecInputStream<C extends BaseNCodec, T extends BaseNCodecInp
      * the underlying stream again.
      * </p>
      *
+     * <p>
+     * If a {@link Base58InputStream} exceeds its cumulative input limit, this and subsequent nonempty reads throw {@link IOException}.
+     * </p>
+     *
      * @param array  The destination byte array.
      * @param offset The starting offset in {@code array}.
      * @param len    The maximum number of bytes to read.
@@ -242,9 +275,7 @@ public class BaseNCodecInputStream<C extends BaseNCodec, T extends BaseNCodecInp
         // Attempt to read the request length
         while (readLen < len) {
             if (!context.eof && !baseNCodec.hasData(context)) {
-                // Obtain more data only until the codec has reached EOF; buffered output is still drained below.
-                // buf is reused across calls to read to avoid repeated allocations
-                BaseNCodec.code(doEncode, baseNCodec, buf, 0, in.read(buf), context);
+                fillBuffer();
             }
             final int read = baseNCodec.readResults(array, offset + readLen, len - readLen, context);
             if (read < 0) {
