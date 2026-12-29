@@ -258,6 +258,14 @@ class ColognePhoneticTest extends AbstractStringEncoderTest<ColognePhonetic> {
     }
 
     @Test
+    void testNonAlphabeticalCharsIgnoredInLookahead() throws EncoderException {
+        checkEncodingVariations("3", "PH", "P-H", "P H", "P1H");
+        checkEncodingVariations("8", "TS", "T-S", "D-Z", "T S");
+        checkEncodingVariations("45", "CL", "C-L", "C L");
+        checkEncodingVariations("04", "ACA", "AC-A", "AC A");
+    }
+
+    @Test
     void testSpecialCharsBetweenSameLetters() throws EncoderException {
         checkEncodingVariations("28282", "Test test", "Testtest", "Test-test", "TesT#Test", "TesT?test");
     }
