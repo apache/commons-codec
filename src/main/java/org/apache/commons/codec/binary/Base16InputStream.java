@@ -30,6 +30,11 @@ import org.apache.commons.codec.binary.BaseNCodecInputStream.AbstracBuilder; // 
  * When decoding, read to the end of the stream to complete validation of the final digit.
  * </p>
  *
+ * <p>
+ * Calling {@link #close()} closes the underlying stream without reading or validating any remaining input. Subsequent nonempty reads and positive skips throw
+ * {@link java.io.IOException}.
+ * </p>
+ *
  * @since 1.15
  * @see Base16
  * @see Base16OutputStream

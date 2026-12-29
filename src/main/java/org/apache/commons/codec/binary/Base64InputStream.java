@@ -23,37 +23,26 @@ import org.apache.commons.codec.CodecPolicy;
 import org.apache.commons.codec.binary.BaseNCodecInputStream.AbstracBuilder; // NOPMD: Required by ECJ (Eclipse)
 
 /**
- * Provides Base64 decoding in a streaming fashion (unlimited size). When encoding the default lineLength is 76 characters and the default lineEnding is CRLF,
- * but these can be overridden by using the appropriate constructor.
+ * Decodes or encodes Base64 data read from an input stream.
+ *
  * <p>
- * The default behavior of the Base64InputStream is to DECODE, whereas the default behavior of the Base64OutputStream is to ENCODE, but this behavior can be
- * overridden by using a different constructor.
- * </p>
- * <p>
- * This class implements section <cite>6.8. Base64 Content-Transfer-Encoding</cite> from RFC 2045 <cite>Multipurpose Internet Mail Extensions (MIME) Part One:
- * Format of Internet Message Bodies</cite> by Freed and Borenstein.
- * </p>
- * <p>
- * Since this class operates directly on byte streams, and not character streams, it is hard-coded to only encode/decode character encodings which are
- * compatible with the lower 127 ASCII chart (ISO-8859-1, Windows-1252, UTF-8, etc).
- * </p>
- * <p>
- * You can set the decoding behavior when the input bytes contain leftover trailing bits that cannot be created by a valid encoding. These can be bits that are
- * unused from the final character or entire characters. The default mode is lenient decoding.
- * </p>
- * <ul>
- * <li>Lenient: Any trailing bits are composed into 8-bit bytes where possible. The remainder are discarded.</li>
- * <li>Strict: The decoding will raise an {@link IllegalArgumentException} if trailing bits are not part of a valid encoding. Any unused bits from the final
- * character must be zero. Impossible counts of entire final characters are not allowed.</li>
- * </ul>
- * <p>
- * When strict decoding is enabled it is expected that the decoded bytes will be re-encoded to a byte array that matches the original, i.e. no changes occur on
- * the final character. This requires that the input bytes use the same padding and alphabet as the encoder.
+ * This stream decodes by default. Use {@link Builder#setEncode(boolean) setEncode(true)} to enable encoding. The default encoder uses no line breaks.
  * </p>
  *
- * @see Base64
- * @see <a href="https://www.ietf.org/rfc/rfc2045">RFC 2045</a>
+ * <p>
+ * Decoding is lenient by default and stops at the first padding byte. Strict decoding checks the configured alphabet, padding, line separators, and
+ * trailing bits. Read to EOF to complete validation. Invalid input can cause a read or skip to throw {@link java.io.IOException}.
+ * </p>
+ *
+ * <p>
+ * Calling {@link #close()} closes the underlying stream without reading or validating any remaining input. Subsequent nonempty reads and positive skips
+ * throw {@link java.io.IOException}.
+ * </p>
+ *
  * @since 1.4
+ * @see Base64
+ * @see Base64OutputStream
+ * @see <a href="https://www.ietf.org/rfc/rfc2045">RFC 2045, Section 6.8, Base64 Content-Transfer-Encoding</a>
  */
 public class Base64InputStream extends BaseNCodecInputStream<Base64, Base64InputStream, Base64InputStream.Builder> {
 

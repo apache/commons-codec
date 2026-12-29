@@ -19,7 +19,6 @@ package org.apache.commons.codec.binary;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertThrowsExactly;
@@ -44,7 +43,7 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 
 /**
- * Tests bounds checks, EOF handling, availability, and source failures shared by all Base-N input streams.
+ * Tests bounds checks, EOF handling, closure, availability, and source failures shared by all Base-N input streams.
  */
 class BaseNCodecInputStreamTest {
 
@@ -67,7 +66,9 @@ class BaseNCodecInputStreamTest {
 
         private int eofReturns;
 
-        private boolean closed;
+        private int closeCalls;
+
+        private IOException closeFailure;
 
         EofTrackingInputStream(final byte[] data, final int chunkSize, final boolean allowEof) {
             this.data = data;
@@ -81,8 +82,11 @@ class BaseNCodecInputStreamTest {
         }
 
         @Override
-        public void close() {
-            closed = true;
+        public void close() throws IOException {
+            closeCalls++;
+            if (closeFailure != null) {
+                throw closeFailure;
+            }
         }
 
         @Override
@@ -118,7 +122,7 @@ class BaseNCodecInputStreamTest {
         assertEquals(expected, stream.available());
         assertEquals(expected, stream.available(), "Repeated availability checks must not change stream state");
         assertEquals(calls, source.readCalls, "Availability checks must not read from the source");
-        assertFalse(source.closed, "Availability checks must not close the source");
+        assertEquals(0, source.closeCalls, "Availability checks must not close the source");
     }
 
     private static void assertAvailableWhileReading(final byte[] expected, final InputStream stream, final EofTrackingInputStream source,
@@ -154,6 +158,28 @@ class BaseNCodecInputStreamTest {
         assertFinished(stream, source);
     }
 
+    /** Checks that closing is idempotent and prevents further reads and skips without affecting argument validation or zero-length operations. */
+    private static void assertClosed(final InputStream stream, final EofTrackingInputStream source) throws IOException {
+        final int calls = source.readCalls;
+        final byte[] data = new byte[4];
+        assertEquals(1, source.closeCalls);
+        assertThrows(IOException.class, stream::read);
+        assertThrows(IOException.class, () -> stream.read(data));
+        assertThrows(IOException.class, () -> stream.read(data, 1, 2));
+        assertThrows(IOException.class, () -> stream.skip(1));
+        assertEquals(0, stream.available());
+        assertEquals(0, stream.read(new byte[0]));
+        assertEquals(0, stream.read(data, data.length, 0));
+        assertEquals(0, stream.skip(0));
+        assertThrows(NullPointerException.class, () -> stream.read(null, 0, 0));
+        assertThrows(IndexOutOfBoundsException.class, () -> stream.read(data, 1, Integer.MAX_VALUE));
+        assertThrows(IllegalArgumentException.class, () -> stream.skip(-1));
+        stream.close();
+        assertEquals(1, source.closeCalls);
+        assertThrows(IOException.class, stream::read);
+        assertEquals(calls, source.readCalls, "A closed stream must not read from the source");
+    }
+
     /**
      * EOF must be stable for all read and skip overloads, while zero-length reads and argument validation retain their normal behavior.
      */
@@ -173,7 +199,7 @@ class BaseNCodecInputStreamTest {
         assertThrows(IllegalArgumentException.class, () -> stream.skip(-1));
         assertAvailable(0, stream, source);
         assertEquals(calls, source.readCalls, "EOF operations must not read from the source");
-        assertFalse(source.closed, "Reaching EOF must not close the source");
+        assertEquals(0, source.closeCalls, "Reaching EOF must not close the source");
     }
 
     static Stream<Arguments> codecs() {
@@ -402,6 +428,64 @@ class BaseNCodecInputStreamTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("codecs")
+    void testCloseAfterEof(final String name, final BaseNCodec codec) throws IOException {
+        for (final boolean encode : new boolean[] { false, true }) {
+            final EofTrackingInputStream source = new EofTrackingInputStream(new byte[0], 1, true);
+            final InputStream stream = newStream(source, codec, encode);
+            assertEquals(-1, stream.read());
+            assertFinished(stream, source);
+            stream.close();
+            assertClosed(stream, source);
+        }
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("codecs")
+    void testCloseBeforeFirstRead(final String name, final BaseNCodec codec) throws IOException {
+        final byte[] decoded = payload(7);
+        for (final boolean encode : new boolean[] { false, true }) {
+            final EofTrackingInputStream source = new EofTrackingInputStream(encode ? decoded : codec.encode(decoded), 1, true);
+            final InputStream stream = newStream(source, codec, encode);
+            stream.close();
+            assertClosed(stream, source);
+            assertEquals(0, source.readCalls);
+        }
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("codecs")
+    void testCloseDiscardsBufferedOutput(final String name, final BaseNCodec codec) throws IOException {
+        final byte[] decoded = payload(7);
+        final byte[] encoded = codec.encode(decoded);
+        for (final boolean encode : new boolean[] { false, true }) {
+            final EofTrackingInputStream source = new EofTrackingInputStream(encode ? decoded : encoded, 8192, true);
+            final InputStream stream = newStream(source, codec, encode);
+            assertEquals((encode ? encoded : decoded)[0] & 0xff, stream.read());
+            assertAvailable(1, stream, source);
+            final int calls = source.readCalls;
+            stream.close();
+            assertClosed(stream, source);
+            assertEquals(calls, source.readCalls, "Closing must not drain the source");
+        }
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("codecs")
+    void testCloseFailureIsTerminal(final String name, final BaseNCodec codec) throws IOException {
+        final byte[] decoded = payload(7);
+        final byte[] encoded = codec.encode(decoded);
+        for (final boolean encode : new boolean[] { false, true }) {
+            final EofTrackingInputStream source = new EofTrackingInputStream(encode ? decoded : encoded, 8192, true);
+            source.closeFailure = new IOException("Close failure");
+            final InputStream stream = newStream(source, codec, encode);
+            assertEquals((encode ? encoded : decoded)[0] & 0xff, stream.read());
+            assertSame(source.closeFailure, assertThrows(IOException.class, stream::close));
+            assertClosed(stream, source);
+        }
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("codecs")
     void testInputStreamSourceFailureCanBeRetried(final String name, final BaseNCodec codec) throws IOException {
         final byte[] decoded = payload(15);
         final byte[] encoded = codec.encode(decoded);
@@ -550,7 +634,7 @@ class BaseNCodecInputStreamTest {
                                 assertEquals(1, source.eofReturns, "Encoding and strict decoding must reach physical EOF");
                             }
                         }
-                        assertTrue(source.closed, "Closing the wrapper must still close the source");
+                        assertEquals(1, source.closeCalls, "Closing the wrapper must close the source exactly once");
                     }
                 }
             }

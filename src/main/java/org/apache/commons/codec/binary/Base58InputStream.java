@@ -46,6 +46,11 @@ import java.io.InputStream;
  * appropriately for larger trusted values because encoded output can exceed the decode limit.
  * </p>
  *
+ * <p>
+ * Calling {@link #close()} closes the underlying stream without reading any remaining input. Subsequent nonempty reads and positive skips throw
+ * {@link IOException}, even if conversion has already finished and output remains buffered.
+ * </p>
+ *
  * @since 1.22.0
  * @see Base58
  * @see Base58OutputStream

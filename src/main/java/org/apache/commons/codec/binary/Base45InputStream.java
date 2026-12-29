@@ -20,11 +20,20 @@ package org.apache.commons.codec.binary;
 import java.io.InputStream;
 
 /**
- * Provides <a href="https://datatracker.ietf.org/doc/html/rfc9285">RFC 9285 Base45</a> decoding in a streaming fashion (unlimited size).
+ * Decodes or encodes <a href="https://datatracker.ietf.org/doc/html/rfc9285">RFC 9285 Base45</a> data read from an input stream.
  *
- * @see Base45
- * @see <a href="https://datatracker.ietf.org/doc/html/rfc9285">RFC 9285 – The Base45 Data Encoding</a>
+ * <p>
+ * This stream decodes by default. Use {@link Builder#setEncode(boolean) setEncode(true)} to enable encoding. Read to EOF to process the final block.
+ * </p>
+ *
+ * <p>
+ * Calling {@link #close()} closes the underlying stream without reading any remaining input. Subsequent nonempty reads and positive skips throw
+ * {@link java.io.IOException}.
+ * </p>
+ *
  * @since 1.23.0
+ * @see Base45
+ * @see Base45OutputStream
  */
 public class Base45InputStream extends BaseNCodecInputStream<Base45, Base45InputStream, Base45InputStream.Builder> {
 
