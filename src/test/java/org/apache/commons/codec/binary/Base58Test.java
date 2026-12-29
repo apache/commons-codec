@@ -25,6 +25,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.math.BigInteger;
 import java.nio.ByteBuffer;
@@ -34,12 +35,15 @@ import java.util.Arrays;
 import java.util.Random;
 import java.util.concurrent.atomic.AtomicInteger;
 
+import org.apache.commons.codec.CodecPolicy;
 import org.apache.commons.codec.DecoderException;
 import org.apache.commons.codec.EncoderException;
+import org.apache.commons.io.IOUtils;
 import org.apache.commons.lang3.ArrayFill;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /**
@@ -129,6 +133,117 @@ public class Base58Test {
     @Test
     void testBuilderCustomEncodeTableRejectsInvalidLength() {
         assertThrows(IllegalArgumentException.class, () -> Base58.builder().setEncodeTable(Arrays.copyOf(newEncodeTable(), DEFAULT_ALPHABET.length() - 1)));
+    }
+
+    @Test
+    void testBuilderSetDecodeTableBinaryCompatibility() throws NoSuchMethodException {
+        // A bridge on Base58.Builder would dispatch back to overrides compiled against the inherited setter in 1.23.0.
+        assertEquals(BaseNCodec.AbstractBuilder.class, Base58.Builder.class.getMethod("setDecodeTable", byte[].class).getDeclaringClass());
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "0, 00", "10, 0000", "02, 0001", "0120, 00003a", "20, 3a" })
+    void testBuilderSetDecodeTableLeadingZeros(final String encoded, final String hex) throws IOException {
+        final byte[] table = new byte['2' + 1];
+        Arrays.fill(table, (byte) -1);
+        table['0'] = 0;
+        table['1'] = 0;
+        table['2'] = 1;
+        final Base58 codec = Base58.builder().setDecodeTable(table).get();
+        final byte[] input = encoded.getBytes(StandardCharsets.US_ASCII);
+        final byte[] expected = fromHex(hex);
+        assertArrayEquals(expected, codec.decode(input));
+        try (Base58InputStream in = Base58InputStream.builder().setByteArray(input).setBaseNCodec(codec).get()) {
+            assertArrayEquals(expected, IOUtils.toByteArray(in));
+        }
+        final ByteArrayOutputStream sink = new ByteArrayOutputStream();
+        try (Base58OutputStream out = Base58OutputStream.builder().setOutputStream(sink).setBaseNCodec(codec).setEncode(false).get()) {
+            for (final byte value : input) {
+                out.write(value);
+            }
+        }
+        assertArrayEquals(expected, sink.toByteArray());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = { false, true })
+    void testBuilderSetDecodeTableNull(final boolean custom) {
+        final Base58.Builder builder = Base58.builder();
+        if (custom) {
+            builder.setEncodeTable(newSwappedEncodeTable());
+        }
+        final Base58 previous = builder.setDecodeTable(new byte[] { 1 }).get();
+        final Base58 reset = builder.setDecodeTable(null).get();
+        final String encoded = custom ? "21" : "12";
+        final byte[] data = { 0, 1 };
+        assertEquals(encoded, reset.encodeToString(data));
+        assertArrayEquals(data, reset.decode(encoded));
+        assertFalse(reset.isInAlphabet((byte) 0));
+        assertArrayEquals(new byte[] { 1 }, previous.decode(new byte[] { 0 }));
+        assertThrows(IllegalArgumentException.class, () -> previous.decode(encoded));
+    }
+
+    @Test
+    void testBuilderSetDecodeTableOverride() {
+        final Base58 codec = new Base58.Builder() {
+            @Override
+            public Base58.Builder setDecodeTable(final byte[] decodeTable) {
+                decodeTable['0'] = 0;
+                return super.setDecodeTable(decodeTable);
+            }
+        }.get();
+        assertArrayEquals(new byte[] { 0, 1 }, codec.decode("02"));
+        assertFalse(new Base58().isInAlphabet((byte) '0'));
+    }
+
+    @ParameterizedTest
+    @EnumSource(CodecPolicy.class)
+    void testBuilderSetDecodeTableReassignedZero(final CodecPolicy policy) {
+        final byte[] table = new byte[256];
+        Arrays.fill(table, (byte) -1);
+        table['1'] = 1;
+        table['2'] = 0;
+        table[128] = 57;
+        table[255] = 0;
+        final Base58.Builder builder = Base58.builder().setDecodingPolicy(policy).setDecodeTable(table);
+        Arrays.fill(table, (byte) -1);
+        final Base58 codec = builder.get();
+        assertTrue(codec.isInAlphabet((byte) 0xff));
+        assertFalse(codec.isInAlphabet((byte) '3'));
+        assertArrayEquals(new byte[] { 1 }, codec.decode("1"));
+        assertArrayEquals(new byte[] { 0, 1 }, codec.decode("21"));
+        assertArrayEquals(new byte[] { 0, 0, 57 }, codec.decode(new byte[] { (byte) 0xff, '2', (byte) 0x80 }));
+        assertThrows(IllegalArgumentException.class, () -> codec.decode("23"));
+        assertEquals("12", codec.encodeToString(new byte[] { 0, 1 }));
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "0, -128", "49, -2", "122, 58", "255, 127" })
+    void testBuilderSetDecodeTableRejectsInvalidValues(final int index, final byte value) {
+        final byte[] table = new byte[256];
+        table[index] = value;
+        final Base58.Builder builder = Base58.builder().setDecodeTable(new byte[] { 57 });
+        assertThrows(IllegalArgumentException.class, () -> builder.setDecodeTable(table));
+        assertArrayEquals(new byte[] { 57 }, builder.get().decode(new byte[] { 0 }));
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = { 0, '1', '1' + 1 })
+    void testBuilderSetDecodeTableRejectsUnmappedZero(final int length) throws IOException {
+        final byte[] table = new byte[length];
+        Arrays.fill(table, (byte) -1);
+        final Base58.Builder builder = Base58.builder().setDecodeTable(table);
+        final Base58 codec = builder.get();
+        assertFalse(codec.isInAlphabet((byte) '1'));
+        assertThrows(IllegalArgumentException.class, () -> codec.decode("1"));
+        try (Base58InputStream in = Base58InputStream.builder().setByteArray(new byte[] { '1' }).setBaseNCodec(codec).get()) {
+            assertThrows(IOException.class, in::read);
+        }
+        try (Base58OutputStream out = Base58OutputStream.builder().setOutputStream(new ByteArrayOutputStream()).setBaseNCodec(codec).setEncode(false).get()) {
+            out.write('1');
+            assertThrows(IOException.class, out::eof);
+        }
+        assertArrayEquals(new byte[] { 0, 1 }, builder.setEncodeTable(newSwappedEncodeTable()).get().decode("21"));
     }
 
     @ParameterizedTest
@@ -340,12 +455,10 @@ public class Base58Test {
     }
 
     /**
-     * Tests encode and decode against every test vector in the IETF Base58 encoding draft
-     * (draft-msporny-base58-03, Appendix A). The hex column is the raw binary input; the second
-     * column is the expected Base58 output.
+     * Tests encoding, decoding, and encoded length against known Base58 values, including leading zero bytes and the full alphabet.
      *
-     * @see <a href="https://datatracker.ietf.org/doc/html/draft-msporny-base58-03#appendix-A">
-     *      draft-msporny-base58-03 Appendix A</a>
+     * @param hex The binary input in hexadecimal.
+     * @param expectedBase58 The expected Base58 encoding.
      */
     @ParameterizedTest(name = "[{index}] hex={0}")
     @CsvSource({
@@ -370,7 +483,7 @@ public class Base58Test {
         // 43-byte payload whose Base58 encoding is exactly the full alphabet in order
         "000111d38e5fc9071ffcd20b4a763cc9ae4f252bb4e48fd66a835e252ada93ff480d6dd43dc62a641155a5, 123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
     })
-    void testIetfDraftBase58Vectors(final String hex, final String expectedBase58) {
+    void testKnownBase58Vectors(final String hex, final String expectedBase58) {
         final byte[] binary = fromHex(hex.trim());
         final String base58 = expectedBase58.trim();
         final byte[] base58Bytes = base58.getBytes(StandardCharsets.US_ASCII);
@@ -560,8 +673,13 @@ public class Base58Test {
         assertArrayEquals(data, new Base58().decode(encoded), "round-trip of single zero byte");
     }
 
+    /**
+     * Tests the three examples in the Base58 Internet-Draft.
+     *
+     * @see <a href="https://datatracker.ietf.org/doc/html/draft-msporny-base58-03#section-5">The Base58 Encoding Scheme, Section 5</a>
+     */
     @Test
-    void testTestVectors() {
+    void testIetfDraftBase58Vectors() {
         final String content = "Hello World!";
         final String content1 = "The quick brown fox jumps over the lazy dog.";
         final long content2 = 0x0000287fb4cdL; // Use long to preserve the full 48-bit value

@@ -170,13 +170,13 @@ public abstract class BaseNCodec implements BinaryEncoder, BinaryDecoder {
          * Sets the decode table without changing the encode table.
          *
          * <p>
-         * For {@link Base16.Builder}, entries must be -1 or a digit value from 0 through 15. Passing {@code null} to that builder restores the decode
-         * table for the current encode alphabet.
+         * {@link Base16.Builder} accepts digits from 0 through 15 and {@link Base58.Builder} accepts digits from 0 through 57. Both builders accept -1
+         * to mark an invalid input byte. Passing {@code null} to either builder restores the decode table for the current encode alphabet.
          * </p>
          *
          * @param decodeTable The decode table, copied before use.
          * @return {@code this} instance.
-         * @throws IllegalArgumentException Thrown if a Base16 decode table contains an entry outside the range -1 through 15.
+         * @throws IllegalArgumentException Thrown if an entry is outside the range -1 through 15 for Base16 or -1 through 57 for Base58.
          * @since 1.20.0
          */
         public B setDecodeTable(final byte[] decodeTable) {

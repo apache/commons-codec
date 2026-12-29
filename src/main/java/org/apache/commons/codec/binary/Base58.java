@@ -22,17 +22,24 @@ import java.util.Arrays;
 import java.util.function.BiConsumer;
 
 /**
- * Provides Base58 encoding and decoding as commonly used in cryptocurrency and blockchain applications.
+ * Encodes and decodes binary data using Base58.
+ *
  * <p>
- * Base58 is a binary-to-text encoding scheme that uses a 58-character alphabet to encode data. It avoids characters that can be confused (0/O, I/l, +/) and is
- * commonly used in Bitcoin and other blockchain systems.
+ * The default alphabet, commonly used in Bitcoin, excludes the easily confused characters {@code 0}, {@code I}, {@code O}, and {@code l}.
  * </p>
+ *
+ * <pre>
+ * 123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz
+ * </pre>
+ *
  * <p>
  * Encoding and decoding produce results when EOF is signaled. Each leading zero byte is encoded as the first character of the configured alphabet.
+ * When decoding, each leading byte that the decode table maps to digit zero produces one zero byte. Both decoding policies reject unmapped bytes.
  * </p>
+ *
  * <p>
  * Decoding rejects input longer than a configurable maximum ({@link #DEFAULT_MAX_DECODE_LENGTH} encoded bytes by default, see
- * {@link Builder#setMaxDecodeLength(int)}). Encoding rejects binary input longer than {@link #DEFAULT_MAX_ENCODE_LENGTH} bytes by default; configure it with
+ * {@link Builder#setMaxDecodeLength(int)}). Encoding rejects binary input longer than {@link #DEFAULT_MAX_ENCODE_LENGTH} bytes by default. Configure it with
  * {@link Builder#setMaxEncodeLength(int)}. These limits apply to the total input across all chunks in an operation. Even with a higher configured limit,
  * the codec rejects input longer than {@code Integer.MAX_VALUE - 8} bytes. Encoding and {@link #getEncodedLength(byte[])} also require the unsigned input
  * value to fit in {@link Integer#MAX_VALUE} bits.
@@ -42,18 +49,9 @@ import java.util.function.BiConsumer;
  * Encoding and decoding take quadratic time in the worst case. Memory usage is proportional to the accumulated input and conversion output. Encoded
  * output can exceed the decode limit, so configure both limits appropriately for larger trusted values.
  * </p>
+ *
  * <p>
  * This class is thread-safe for read operations but the Context object used during encoding/decoding should not be shared between threads.
- * </p>
- * <p>
- * The Base58 alphabet is:
- * </p>
- *
- * <pre>
- * 123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz
- * </pre>
- * <p>
- * This excludes: {@code 0}, {@code I}, {@code O}, and {@code l}.
  * </p>
  *
  * @see Base58InputStream
@@ -65,6 +63,22 @@ public class Base58 extends BaseNCodec {
 
     /**
      * Builds {@link Base58} instances with custom configuration.
+     *
+     * <p>
+     * Use {@link #setDecodeTable(byte[])} to customize decoding without changing the encode alphabet. Each unsigned input byte indexes the table.
+     * Values from 0 through 57 represent Base58 digits. A value of -1 or an index outside the table marks an invalid input byte.
+     * An empty table rejects every input byte. Multiple bytes may map to the same digit, including zero.
+     * </p>
+     *
+     * <p>
+     * The builder copies the supplied table. If validation fails, the previous table remains in effect. Passing {@code null} restores the decode table
+     * for the current encode alphabet. Calling {@link #setEncodeTable(byte...)} replaces the decode table with one derived from the selected alphabet.
+     * </p>
+     *
+     * <p>
+     * Base58 uses neither padding nor line separators. The inherited {@link #setPadding(byte)} and {@link #setLineSeparator(byte...)} settings have
+     * no effect on encoding or decoding.
+     * </p>
      */
     public static class Builder extends AbstractBuilder<Base58, Builder> {
 
@@ -76,7 +90,12 @@ public class Base58 extends BaseNCodec {
          */
         public Builder() {
             super(ENCODE_TABLE);
-            setDecodeTable(DECODE_TABLE);
+            if (getClass() == Builder.class) {
+                super.setDecodeTableRaw(DECODE_TABLE);
+            } else {
+                // Preserve the call to subclass overrides without exposing the shared default table.
+                setDecodeTable(DECODE_TABLE.clone());
+            }
         }
 
         /**
@@ -97,10 +116,28 @@ public class Base58 extends BaseNCodec {
             return maxEncodeLength;
         }
 
+        // Overriding the public setter would generate a bridge that can recurse when an existing subclass calls super.setDecodeTable().
+        @Override
+        Builder setDecodeTableRaw(final byte[] decodeTable) {
+            if (decodeTable == null) {
+                return super.setDecodeTableRaw(toDecodeTable(getEncodeTable()));
+            }
+            for (int i = 0; i < decodeTable.length; i++) {
+                if (decodeTable[i] < -1 || decodeTable[i] >= ENCODING_TABLE_LENGTH) {
+                    throw new IllegalArgumentException("Invalid Base58 decode table value at index " + i + ": " + decodeTable[i]);
+                }
+            }
+            return super.setDecodeTableRaw(decodeTable);
+        }
+
         /**
          * Sets the encode table and derives the matching decode table.
          *
-         * @param encodeTable The encode table with exactly 58 unique entries, null resets to the default.
+         * <p>
+         * The String methods use UTF-8. For alphabets containing non-ASCII bytes, use the byte array or stream methods to preserve the encoded bytes.
+         * </p>
+         *
+         * @param encodeTable 58 unique bytes, or {@code null} to restore the default alphabet.
          * @return {@code this} instance.
          * @throws IllegalArgumentException Thrown if the encode table does not contain exactly 58 unique entries.
          */
@@ -255,13 +292,13 @@ public class Base58 extends BaseNCodec {
      * Creates a new Builder.
      *
      * <p>
-     * To configure a new instance, use a {@link Builder}. For example:
+     * The following example limits the binary input to 4096 bytes.
      * </p>
      *
      * <pre>
      * Base58 base58 = Base58.builder()
      *   .setMaxEncodeLength(4096)
-     *   .get()
+     *   .get();
      * </pre>
      *
      * @return A new Builder.
@@ -458,7 +495,7 @@ public class Base58 extends BaseNCodec {
      * At each word position the carry satisfies {@code carry &le; 57 + 58 &times; (2³²&minus;1) &lt; 2⁴⁰}, which fits in a Java {@code long}.
      * </p>
      * <p>
-     * Leading characters that match the first Base58 alphabet entry each represent a leading zero byte in the output.
+     * Each leading input byte mapped to digit zero by the decode table represents a leading zero byte in the output.
      * </p>
      *
      * @param base58  The Base58 encoded data.
@@ -467,15 +504,6 @@ public class Base58 extends BaseNCodec {
      */
     private void convertFromBase58(final byte[] base58, final Context context) {
         checkLength(base58.length, 0, maxDecodeLength, "decode");
-        final int zero = encodeTable[0] & 0xff;
-        // Count leading Base58 "zero" characters; each represents a leading zero byte in the output.
-        int leadingZeros = 0;
-        for (final byte b : base58) {
-            if ((b & 0xff) != zero) {
-                break;
-            }
-            leadingZeros++;
-        }
         // Horner's scheme uses 32-bit words and a long carry, avoiding per-digit BigInteger allocation.
         // wordsStart tracks the active word range, which grows linearly with the number of digits.
         // Traversing this range for each digit makes conversion quadratic in the input length.
@@ -486,11 +514,17 @@ public class Base58 extends BaseNCodec {
         final int numWords = base58.length + 3 >>> 2;
         final int[] words = new int[numWords];
         int wordsStart = numWords; // grows leftward as the value increases
-        for (int i = leadingZeros; i < base58.length; i++) {
+        int leadingZeros = 0;
+        for (int i = 0; i < base58.length; i++) {
             final int b = base58[i] & 0xff;
             final int digit = b < decodeTable.length ? decodeTable[b] : -1;
             if (digit < 0) {
                 throw new IllegalArgumentException(String.format("Invalid character in Base58 string: 0x%02x", b));
+            }
+            // Only zero digits before the first nonzero digit represent extra output bytes.
+            if (digit == 0 && i == leadingZeros) {
+                leadingZeros++;
+                continue;
             }
             // value = value * 58 + digit (Horner's scheme over 32-bit words)
             long carry = digit;
@@ -666,14 +700,14 @@ public class Base58 extends BaseNCodec {
     }
 
     /**
-     * Tests whether the {@code octet} is in the Base58 alphabet.
+     * Tests whether the decode table maps the given byte to a Base58 digit.
      *
      * @param value The value to test.
-     * @return {@code true} if the value is defined in the Base58 alphabet {@code false} otherwise.
+     * @return {@code true} if the byte maps to a Base58 digit, {@code false} otherwise.
      */
     @Override
     protected boolean isInAlphabet(final byte value) {
         final int octet = value & 0xff;
-        return octet < decodeTable.length && decodeTable[octet] != -1;
+        return octet < decodeTable.length && decodeTable[octet] >= 0;
     }
 }
