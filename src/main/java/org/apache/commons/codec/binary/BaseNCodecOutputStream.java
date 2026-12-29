@@ -23,6 +23,7 @@ import java.io.FilterOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.util.Objects;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.apache.commons.codec.binary.BaseNCodec.Context;
 import org.apache.commons.codec.binary.BaseNCodecOutputStream.AbstractBuilder;
@@ -33,6 +34,11 @@ import org.apache.commons.codec.binary.BaseNCodecOutputStream.AbstractBuilder;
  * <p>
  * Call {@link #close()} after the last write to finish conversion, flush the result, and close the underlying stream. To write the result without
  * closing the underlying stream, call {@link #eof()} followed by {@link #flush()}. Subsequent nonempty writes throw {@link IOException}.
+ * </p>
+ *
+ * <p>
+ * Multiple threads may call {@link #close()} concurrently. Serialize writes and explicit calls to {@link #eof()} and {@link #flush()}, and complete
+ * them before closing the stream.
  * </p>
  *
  * <p>
@@ -99,11 +105,11 @@ public class BaseNCodecOutputStream<C extends BaseNCodec, T extends BaseNCodecOu
     private final byte[] singleByte = new byte[1];
     private final Context context = new Context();
 
-    /** Whether closing has started, even if final conversion, flushing, or closing the underlying stream fails. */
-    private boolean closed;
+    /** Ensures only one caller starts closing the stream, even if final conversion, flushing, or closing the underlying stream fails. */
+    private final AtomicBoolean closed = new AtomicBoolean();
 
     /** Tracks explicit EOF separately from codec EOF, which lenient decoding can reach at padding. */
-    private boolean eofSignaled;
+    private volatile boolean eofSignaled;
 
     /**
      * Constructs a new instance.
@@ -137,8 +143,12 @@ public class BaseNCodecOutputStream<C extends BaseNCodec, T extends BaseNCodecOu
      * Finishes conversion, flushes the result, and closes the underlying stream.
      *
      * <p>
+     * Only the first call performs these operations. Concurrent and reentrant calls return without waiting for the first call to finish.
+     * Subsequent calls have no effect, even if the first call failed.
+     * </p>
+     *
+     * <p>
      * The underlying stream is closed even if final conversion or flushing fails. If closing also fails, its exception is suppressed on the original exception.
-     * Subsequent calls to this method have no effect, even if the first call failed.
      * </p>
      *
      * @throws IOException Thrown if final conversion, flushing, or closing the underlying stream fails.
@@ -146,10 +156,9 @@ public class BaseNCodecOutputStream<C extends BaseNCodec, T extends BaseNCodecOu
      */
     @Override
     public void close() throws IOException {
-        if (closed) {
+        if (!closed.compareAndSet(false, true)) {
             return;
         }
-        closed = true;
         try (OutputStream outputStream = out) { // NOPMD
             eof();
             flush();
@@ -241,7 +250,7 @@ public class BaseNCodecOutputStream<C extends BaseNCodec, T extends BaseNCodecOu
             throw new IndexOutOfBoundsException();
         }
         if (len > 0) {
-            if (closed || eofSignaled) {
+            if (closed.get() || eofSignaled) {
                 throw new IOException("Cannot write after EOF or close");
             }
             BaseNCodec.code(doEncode, baseNCodec, array, offset, len, context);

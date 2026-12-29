@@ -27,8 +27,16 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 import org.apache.commons.codec.CodecPolicy;
+import org.apache.commons.io.function.IORunnable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -38,24 +46,38 @@ import org.junit.jupiter.params.provider.MethodSource;
  */
 public class BaseNCodecOutputStreamTest extends AbstractBaseNOutputStreamTest {
 
-    /** Counts flushes and closes and detects attempts to flush a closed destination. */
+    /** Counts flushes and closes and allows a callback on the first of each operation. */
     private static final class TrackingOutputStream extends ByteArrayOutputStream {
 
         private int closes;
         private int flushes;
+        private IORunnable onFirstClose = IORunnable.noop();
+        private IORunnable onFirstFlush = IORunnable.noop();
 
         @Override
-        public void close() {
-            closes++;
+        public synchronized void close() throws IOException {
+            if (++closes == 1) {
+                onFirstClose.run();
+            }
         }
 
         @Override
-        public void flush() throws IOException {
+        public synchronized void flush() throws IOException {
             if (closes != 0) {
                 throw new IOException("Flush after close");
             }
-            flushes++;
+            if (++flushes == 1) {
+                onFirstFlush.run();
+            }
         }
+    }
+
+    /** Checks that a close completed exactly once and delivered all output. */
+    private static void assertClosedOnce(final OutputStream stream, final TrackingOutputStream sink, final byte[] expected) throws IOException {
+        assertWritesRejected(stream);
+        assertEquals(1, sink.flushes);
+        assertEquals(1, sink.closes);
+        assertArrayEquals(expected, sink.toByteArray());
     }
 
     /** Checks all write overloads, including argument validation and empty writes. */
@@ -161,10 +183,45 @@ public class BaseNCodecOutputStreamTest extends AbstractBaseNOutputStreamTest {
             stream.close();
             assertWritesRejected(stream);
             stream.close();
-            assertWritesRejected(stream);
-            assertEquals(1, sink.flushes);
-            assertEquals(1, sink.closes);
-            assertArrayEquals(encode ? encoded : decoded, sink.toByteArray());
+            assertClosedOnce(stream, sink, encode ? encoded : decoded);
+        }
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("org.apache.commons.codec.binary.BaseNCodecInputStreamTest#codecs")
+    void testConcurrentClose(final String name, final BaseNCodec codec) throws Exception {
+        final byte[] decoded = { 0, 1, 2, 3, 4, 5, 6 };
+        final byte[] encoded = codec.encode(decoded);
+        final ExecutorService executor = Executors.newSingleThreadExecutor();
+        try {
+            for (final boolean encode : new boolean[] { false, true }) {
+                final TrackingOutputStream sink = new TrackingOutputStream();
+                final OutputStream stream = new BaseNCodecOutputStream<>(sink, codec, encode);
+                stream.write(encode ? decoded : encoded);
+                final CyclicBarrier start = new CyclicBarrier(2);
+                final CountDownLatch closeReturned = new CountDownLatch(1);
+                // Keep the first close in flush until the other close returns, regardless of which thread gets there first.
+                sink.onFirstFlush = () -> {
+                    try {
+                        assertTrue(closeReturned.await(5, TimeUnit.SECONDS), "Concurrent close must return without waiting for the flush");
+                    } catch (final InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        throw new IOException(e);
+                    }
+                };
+                final Callable<Void> close = () -> {
+                    start.await(5, TimeUnit.SECONDS);
+                    stream.close();
+                    closeReturned.countDown();
+                    return null;
+                };
+                final Future<Void> other = executor.submit(close);
+                close.call();
+                other.get(5, TimeUnit.SECONDS);
+                assertClosedOnce(stream, sink, encode ? encoded : decoded);
+            }
+        } finally {
+            executor.shutdownNow();
         }
     }
 
@@ -223,6 +280,22 @@ public class BaseNCodecOutputStreamTest extends AbstractBaseNOutputStreamTest {
             assertWritesRejected(stream);
         }
         assertArrayEquals(decoded, sink.toByteArray());
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("org.apache.commons.codec.binary.BaseNCodecInputStreamTest#codecs")
+    void testReentrantClose(final String name, final BaseNCodec codec) throws IOException {
+        final byte[] decoded = { 0, 1, 2, 3, 4, 5, 6 };
+        final byte[] encoded = codec.encode(decoded);
+        for (final boolean encode : new boolean[] { false, true }) {
+            final TrackingOutputStream sink = new TrackingOutputStream();
+            final OutputStream stream = new BaseNCodecOutputStream<>(sink, codec, encode);
+            stream.write(encode ? decoded : encoded);
+            sink.onFirstFlush = stream::close;
+            sink.onFirstClose = stream::close;
+            stream.close();
+            assertClosedOnce(stream, sink, encode ? encoded : decoded);
+        }
     }
 
     @ParameterizedTest(name = "{0}")
