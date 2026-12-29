@@ -35,9 +35,17 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 
 import org.apache.commons.codec.CodecPolicy;
+import org.apache.commons.io.function.IORunnable;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -70,6 +78,8 @@ class BaseNCodecInputStreamTest {
 
         private IOException closeFailure;
 
+        private IORunnable onFirstClose = IORunnable.noop();
+
         EofTrackingInputStream(final byte[] data, final int chunkSize, final boolean allowEof) {
             this.data = data;
             this.chunkSize = chunkSize;
@@ -82,8 +92,10 @@ class BaseNCodecInputStreamTest {
         }
 
         @Override
-        public void close() throws IOException {
-            closeCalls++;
+        public synchronized void close() throws IOException {
+            if (++closeCalls == 1) {
+                onFirstClose.run();
+            }
             if (closeFailure != null) {
                 throw closeFailure;
             }
@@ -486,6 +498,46 @@ class BaseNCodecInputStreamTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("codecs")
+    void testConcurrentClose(final String name, final BaseNCodec codec) throws Exception {
+        final byte[] decoded = payload(7);
+        final byte[] encoded = codec.encode(decoded);
+        final ExecutorService executor = Executors.newSingleThreadExecutor();
+        try {
+            for (final boolean encode : new boolean[] { false, true }) {
+                final EofTrackingInputStream source = new EofTrackingInputStream(encode ? decoded : encoded, 8192, true);
+                final InputStream stream = newStream(source, codec, encode);
+                assertEquals((encode ? encoded : decoded)[0] & 0xff, stream.read());
+                final int calls = source.readCalls;
+                final CyclicBarrier start = new CyclicBarrier(2);
+                final CountDownLatch closeReturned = new CountDownLatch(1);
+                // Keep the first caller inside the source's close() until the other caller returns.
+                source.onFirstClose = () -> {
+                    try {
+                        assertTrue(closeReturned.await(5, TimeUnit.SECONDS), "Concurrent close must return without waiting for the source to close");
+                    } catch (final InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        throw new IOException(e);
+                    }
+                };
+                final Callable<Void> close = () -> {
+                    start.await(5, TimeUnit.SECONDS);
+                    stream.close();
+                    closeReturned.countDown();
+                    return null;
+                };
+                final Future<Void> other = executor.submit(close);
+                close.call();
+                other.get(5, TimeUnit.SECONDS);
+                assertClosed(stream, source);
+                assertEquals(calls, source.readCalls, "Closing must not drain the source");
+            }
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("codecs")
     void testInputStreamSourceFailureCanBeRetried(final String name, final BaseNCodec codec) throws IOException {
         final byte[] decoded = payload(15);
         final byte[] encoded = codec.encode(decoded);
@@ -659,6 +711,23 @@ class BaseNCodecInputStreamTest {
                 assertEquals(expected.length, stream.read(buffer, 1, expected.length));
                 assertArrayEquals(expected, Arrays.copyOfRange(buffer, 1, buffer.length));
             }
+        }
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("codecs")
+    void testReentrantClose(final String name, final BaseNCodec codec) throws IOException {
+        final byte[] decoded = payload(7);
+        final byte[] encoded = codec.encode(decoded);
+        for (final boolean encode : new boolean[] { false, true }) {
+            final EofTrackingInputStream source = new EofTrackingInputStream(encode ? decoded : encoded, 8192, true);
+            final InputStream stream = newStream(source, codec, encode);
+            assertEquals((encode ? encoded : decoded)[0] & 0xff, stream.read());
+            final int calls = source.readCalls;
+            source.onFirstClose = stream::close;
+            stream.close();
+            assertClosed(stream, source);
+            assertEquals(calls, source.readCalls, "Closing must not drain the source");
         }
     }
 
