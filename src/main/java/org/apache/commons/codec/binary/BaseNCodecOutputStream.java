@@ -33,7 +33,8 @@ import org.apache.commons.codec.binary.BaseNCodecOutputStream.AbstractBuilder;
  *
  * <p>
  * Call {@link #close()} after the last write to finish conversion, flush the result, and close the underlying stream. To write the result without
- * closing the underlying stream, call {@link #eof()} followed by {@link #flush()}. Subsequent nonempty writes throw {@link IOException}.
+ * closing the underlying stream, call {@link #eof()} followed by {@link #flush()}. Nonempty writes throw {@link IOException} after {@link #eof()}
+ * or {@link #close()}. Once the stream is closed, {@link #flush()} also throws {@link IOException}.
  * </p>
  *
  * <p>
@@ -100,18 +101,6 @@ public class BaseNCodecOutputStream<C extends BaseNCodec, T extends BaseNCodecOu
         }
     }
 
-    /**
-     * Closes the underlying stream if present.
-     *
-     * @param stream The underlying stream, which may be null.
-     * @throws IOException Thrown if closing the stream fails.
-     */
-    private static void closeIfNotNull(final OutputStream stream) throws IOException {
-        if (stream != null) {
-            stream.close();
-        }
-    }
-
     private final boolean doEncode;
     private final C baseNCodec;
     private final byte[] singleByte = new byte[1];
@@ -122,6 +111,9 @@ public class BaseNCodecOutputStream<C extends BaseNCodec, T extends BaseNCodecOu
 
     /** Tracks explicit EOF separately from codec EOF, which lenient decoding can reach at padding. */
     private volatile boolean eofSignaled;
+
+    /** Set just before closing the underlying stream so {@link #close()} can call an overridden {@link #flush()} after it starts rejecting writes. */
+    private volatile boolean flushDisabled;
 
     /**
      * Constructs a new instance.
@@ -156,7 +148,7 @@ public class BaseNCodecOutputStream<C extends BaseNCodec, T extends BaseNCodecOu
      *
      * <p>
      * Only the first call performs these operations. Concurrent and reentrant calls return without waiting for the first call to finish.
-     * Subsequent calls have no effect, even if the first call failed.
+     * Subsequent calls have no effect. After the first call completes, {@link #flush()} and nonempty writes throw {@link IOException}, even if closing failed.
      * </p>
      *
      * <p>
@@ -179,7 +171,7 @@ public class BaseNCodecOutputStream<C extends BaseNCodec, T extends BaseNCodecOu
             flush();
         } catch (final Throwable failure) {
             try {
-                closeIfNotNull(outputStream);
+                closeUnderlyingStream(outputStream);
             } catch (final Throwable closeFailure) {
                 if (closeFailure != failure) {
                     failure.addSuppressed(closeFailure);
@@ -187,15 +179,28 @@ public class BaseNCodecOutputStream<C extends BaseNCodec, T extends BaseNCodecOu
             }
             throw failure;
         }
-        closeIfNotNull(outputStream);
+        closeUnderlyingStream(outputStream);
+    }
+
+    /**
+     * Prevents further flushes and closes the underlying stream if present.
+     *
+     * @param stream The underlying stream, which may be null.
+     * @throws IOException Thrown if closing the stream fails.
+     */
+    private void closeUnderlyingStream(final OutputStream stream) throws IOException {
+        flushDisabled = true;
+        if (stream != null) {
+            stream.close();
+        }
     }
 
     /**
      * Signals end of input to the codec without flushing or closing the underlying stream.
      *
      * <p>
-     * Call {@link #flush()} to write any final output. Repeated calls to this method have no effect. Once EOF is signaled, nonempty writes throw
-     * {@link IOException}, even if final conversion failed.
+     * Call {@link #flush()} to write any final output without closing the stream. Repeated calls to this method have no effect. Once EOF is signaled,
+     * nonempty writes throw {@link IOException}, even if final conversion failed.
      * </p>
      *
      * @throws IOException Thrown when a problem is detected processing data.
@@ -209,12 +214,19 @@ public class BaseNCodecOutputStream<C extends BaseNCodec, T extends BaseNCodecOu
     }
 
     /**
-     * Writes available output and flushes the underlying stream. This method does not signal end of input.
+     * Writes available output and flushes the underlying stream.
      *
-     * @throws IOException Thrown if an I/O error occurs.
+     * <p>
+     * This method does not signal end of input. It can be called repeatedly after {@link #eof()} until the stream is closed.
+     * </p>
+     *
+     * @throws IOException Thrown if this stream is closed or an I/O error occurs.
      */
     @Override
     public void flush() throws IOException {
+        if (flushDisabled) {
+            throw new IOException("Stream closed");
+        }
         flush(true);
     }
 

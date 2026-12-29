@@ -45,7 +45,8 @@ import java.io.OutputStream;
  *
  * <p>
  * Close the output stream to complete the conversion, or call {@link #eof()} followed by {@link #flush()} to write the result without closing the stream.
- * After {@link #eof()} or {@link #close()}, nonempty writes throw {@link java.io.IOException}.
+ * After {@link #eof()} or {@link #close()}, nonempty writes throw {@link java.io.IOException}. After {@link #close()}, {@link #flush()} also throws
+ * {@link java.io.IOException}.
  * </p>
  *
  * @since 1.22.0

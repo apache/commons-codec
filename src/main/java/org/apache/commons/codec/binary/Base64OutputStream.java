@@ -31,7 +31,8 @@ import org.apache.commons.codec.binary.BaseNCodecOutputStream.AbstractBuilder; /
  *
  * <p>
  * After the last write, call {@link #close()} to finish the final block and close the underlying stream. To keep the underlying stream open, call
- * {@link #eof()} followed by {@link #flush()}. Further nonempty writes throw {@link java.io.IOException}.
+ * {@link #eof()} followed by {@link #flush()}. Further nonempty writes throw {@link java.io.IOException}. After {@link #close()}, {@link #flush()}
+ * also throws {@link java.io.IOException}.
  * </p>
  *
  * <p>
