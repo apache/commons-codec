@@ -94,6 +94,7 @@ The <action> type attribute can be add,update,fix,remove.
       <action type="fix" dev="ggregory" due-to="Gary Gregory">Make decoding failures terminal in BaseNCodecInputStream and BaseNCodecOutputStream and discard pending output after malformed input.</action>
       <action type="fix" dev="ggregory" due-to="Gary Gregory">Stop BaseNCodecOutputStream from writing further output after a destination write fails. Allow retries when only the destination's flush() fails.</action>
       <action type="fix" dev="ggregory" due-to="Gary Gregory">Return available output from BaseNCodecInputStream.read(byte[], int, int) without blocking for more input to fill the caller's buffer.</action>
+      <action type="fix" dev="ggregory" due-to="Gary Gregory">Make BaseNCodecInputStream.available() return the exact number of buffered output bytes to avoid unnecessary blocking in InputStreamReader.</action>
       <!-- ADD -->
       <!-- UPDATE -->
       <action type="update" dev="ggregory" due-to="Gary Gregory">Bump org.apache.commons:commons-parent from 105 to 108.</action>

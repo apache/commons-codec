@@ -22,7 +22,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayInputStream;
 import java.io.InputStream;
@@ -46,8 +45,7 @@ class Base58InputStreamTest {
         final String encoded = new String(new Base58().encode(StringUtils.getBytesUtf8("foo")));
         final InputStream ins = new ByteArrayInputStream(StringUtils.getBytesIso8859_1(encoded));
         try (Base58InputStream b58stream = new Base58InputStream(ins)) {
-            final int initialAvailable = b58stream.available();
-            assertTrue(initialAvailable > 0, "Initial available should be greater than 0");
+            assertEquals(0, b58stream.available());
             assertEquals(3, b58stream.skip(10), "Skip should return 3 (decoded bytes)");
             assertEquals(0, b58stream.available());
             assertEquals(-1, b58stream.read());

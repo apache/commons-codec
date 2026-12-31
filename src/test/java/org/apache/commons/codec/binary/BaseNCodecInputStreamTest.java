@@ -19,6 +19,7 @@ package org.apache.commons.codec.binary;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -26,12 +27,15 @@ import static org.junit.jupiter.api.Assertions.assertThrowsExactly;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.BufferedReader;
 import java.io.ByteArrayOutputStream;
 import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.io.PipedInputStream;
 import java.io.PipedOutputStream;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -138,35 +142,50 @@ class BaseNCodecInputStreamTest {
         assertEquals(0, source.closeCalls, "Availability checks must not close the source");
     }
 
+    /**
+     * Checks how a read or single-byte skip affected the buffered byte count.
+     */
+    private static void assertAvailableAfterConsumption(final InputStream stream, final EofTrackingInputStream source, final int callsBefore,
+            final int availableBefore, final int consumed) throws IOException {
+        if (availableBefore == 0) {
+            assertTrue(source.readCalls > callsBefore, "An empty buffer requires more input");
+        } else {
+            assertEquals(callsBefore, source.readCalls, "Consuming buffered output must not read from the source");
+            assertAvailable(availableBefore - consumed, stream, source);
+        }
+    }
+
     private static void assertAvailableWhileReading(final byte[] expected, final InputStream stream, final EofTrackingInputStream source,
             final int readSize) throws IOException {
-        assertAvailable(1, stream, source);
+        assertAvailable(0, stream, source);
         int position = 0;
         while (position < expected.length) {
-            assertAvailable(1, stream, source);
+            final int available = stream.available();
             assertEquals(0, stream.read(new byte[0]));
             assertEquals(0, stream.skip(0));
-            assertAvailable(1, stream, source);
+            assertAvailable(available, stream, source);
+            final int calls = source.readCalls;
+            final int count;
             if (readSize == 0) {
-                assertEquals(expected[position++] & 0xff, stream.read());
+                assertEquals(expected[position] & 0xff, stream.read());
+                count = 1;
             } else {
                 final int capacity = Math.abs(readSize);
                 final int offset = readSize < 0 ? 0 : 1;
                 final byte[] buffer = new byte[capacity + 2 * offset];
                 Arrays.fill(buffer, (byte) 0x5a);
-                final int count = readSize < 0 ? stream.read(buffer) : stream.read(buffer, offset, capacity);
+                count = readSize < 0 ? stream.read(buffer) : stream.read(buffer, offset, capacity);
                 assertTrue(count > 0 && count <= Math.min(capacity, expected.length - position));
                 assertArrayEquals(Arrays.copyOfRange(expected, position, position + count), Arrays.copyOfRange(buffer, offset, offset + count));
                 if (offset != 0) {
                     assertEquals(0x5a, buffer[0]);
                     assertEquals(0x5a, buffer[buffer.length - 1]);
                 }
-                position += count;
             }
+            position += count;
+            assertAvailableAfterConsumption(stream, source, calls, available, count);
         }
-        if (source.eofReturns != 0) {
-            assertAvailable(0, stream, source);
-        }
+        assertAvailable(0, stream, source);
         assertEquals(-1, stream.read());
         assertFinished(stream, source);
     }
@@ -380,7 +399,7 @@ class BaseNCodecInputStreamTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("strictStreamingCodecs")
-    void testAvailableDoesNotHidePendingStrictValidation(final String name, final BaseNCodec codec) throws IOException {
+    void testAvailableIsZeroAfterDrainingOutputBeforeStrictValidation(final String name, final BaseNCodec codec) throws IOException {
         final byte[] decoded = payload(15);
         final byte[] encoded = codec.encode(decoded);
         final EofTrackingInputStream source = new EofTrackingInputStream(encoded, encoded.length, false);
@@ -388,7 +407,7 @@ class BaseNCodecInputStreamTest {
             final byte[] output = new byte[decoded.length];
             assertEquals(output.length, stream.read(output));
             assertArrayEquals(decoded, output);
-            assertAvailable(1, stream, source);
+            assertAvailable(0, stream, source);
             assertEquals(0, source.eofReturns);
             assertSame(source.unexpectedRead, assertThrows(IOException.class, stream::read));
         }
@@ -403,15 +422,15 @@ class BaseNCodecInputStreamTest {
         input[encoded.length] = '!';
         final EofTrackingInputStream source = new EofTrackingInputStream(input, encoded.length, false);
         try (InputStream stream = newStream(source, codec, false)) {
+            assertAvailable(0, stream, source);
             for (int i = 0; i < decoded.length; i++) {
-                assertAvailable(1, stream, source);
                 if (i % 2 == 0) {
                     assertEquals(decoded[i] & 0xff, stream.read());
                 } else {
                     assertEquals(1, stream.skip(1));
                 }
+                assertAvailable(decoded.length - i - 1, stream, source);
             }
-            assertAvailable(0, stream, source);
             assertFinished(stream, source);
             assertEquals(encoded.length, source.position);
             assertEquals(0, source.eofReturns);
@@ -449,19 +468,33 @@ class BaseNCodecInputStreamTest {
                 for (final int chunkSize : new int[] { 1, 8192 }) {
                     final EofTrackingInputStream source = new EofTrackingInputStream(encode ? decoded : encoded, chunkSize, true);
                     try (InputStream stream = newStream(source, codec, encode)) {
-                        assertAvailable(1, stream, source);
+                        assertAvailable(0, stream, source);
                         for (int i = 0; i < expected.length; i++) {
-                            assertAvailable(1, stream, source);
+                            final int available = stream.available();
+                            final int calls = source.readCalls;
                             assertEquals(1, stream.skip(1));
+                            assertAvailableAfterConsumption(stream, source, calls, available, 1);
                         }
-                        if (source.eofReturns != 0) {
-                            assertAvailable(0, stream, source);
-                        }
+                        assertAvailable(0, stream, source);
                         assertEquals(0, stream.skip(Long.MAX_VALUE));
                         assertFinished(stream, source);
                     }
                 }
             }
+        }
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("codecs")
+    void testBufferedReaderReturnsCompleteLineWithoutReadingAhead(final String name, final BaseNCodec codec) throws IOException {
+        // Including the newline, 30 bytes form complete blocks for every incremental codec.
+        final String line = "This is a complete text line.";
+        final byte[] encoded = codec.encode(StringUtils.getBytesUsAscii(line + "\n"));
+        final EofTrackingInputStream source = new EofTrackingInputStream(encoded, encoded.length, codec instanceof Base58);
+        try (BufferedReader reader = new BufferedReader(new InputStreamReader(newStream(source, codec, false), StandardCharsets.US_ASCII))) {
+            assertFalse(reader.ready());
+            assertEquals(line, reader.readLine());
+            assertFalse(reader.ready());
         }
     }
 
@@ -500,7 +533,7 @@ class BaseNCodecInputStreamTest {
             final EofTrackingInputStream source = new EofTrackingInputStream(encode ? decoded : encoded, 8192, true);
             final InputStream stream = newStream(source, codec, encode);
             assertEquals((encode ? encoded : decoded)[0] & 0xff, stream.read());
-            assertAvailable(1, stream, source);
+            assertTrue(stream.available() > 0, "Expected buffered output before close");
             final int calls = source.readCalls;
             stream.close();
             assertClosed(stream, source);
@@ -622,7 +655,7 @@ class BaseNCodecInputStreamTest {
                 try (InputStream stream = newStream(input, codec, encode)) {
                     final ByteArrayOutputStream output = new ByteArrayOutputStream();
                     assertSame(failure, assertThrows(IOException.class, () -> readSingleBytes(stream, output)));
-                    assertAvailable(1, stream, source);
+                    assertAvailable(0, stream, source);
                     readSingleBytes(stream, output);
                     assertArrayEquals(encode ? encoded : decoded, output.toByteArray());
                     assertFinished(stream, source);
@@ -672,11 +705,11 @@ class BaseNCodecInputStreamTest {
             writer.flush();
             // Keep the writer open until the decoder has returned all its output and EOF.
             assertTimeoutPreemptively(Duration.ofSeconds(5), () -> {
-                for (final byte value : decoded) {
-                    assertEquals(1, stream.available());
-                    assertEquals(value & 0xff, stream.read());
-                }
                 assertEquals(0, stream.available());
+                for (int i = 0; i < decoded.length; i++) {
+                    assertEquals(decoded[i] & 0xff, stream.read());
+                    assertEquals(decoded.length - i - 1, stream.available());
+                }
                 assertEquals(-1, stream.read());
             });
         }
@@ -808,12 +841,15 @@ class BaseNCodecInputStreamTest {
             final boolean needsEof = codec instanceof Base58;
             final EofTrackingInputStream source = new EofTrackingInputStream(input, input.length, needsEof);
             try (InputStream stream = newStream(source, codec, encode)) {
+                assertAvailable(0, stream, source);
                 assertEquals(expected[0] & 0xff, stream.read());
+                assertAvailable(expected.length - 1, stream, source);
                 assertEquals(needsEof ? 1 : 0, source.eofReturns);
                 final int calls = source.readCalls;
                 final byte[] buffer = new byte[expected.length + 1];
                 Arrays.fill(buffer, (byte) 0x5a);
                 assertEquals(expected.length - 1, stream.read(buffer, 1, expected.length));
+                assertAvailable(0, stream, source);
                 assertEquals(calls, source.readCalls);
                 assertEquals(0x5a, buffer[0]);
                 assertEquals(0x5a, buffer[expected.length]);
@@ -841,6 +877,27 @@ class BaseNCodecInputStreamTest {
             stream.close();
             assertClosed(stream, source);
             assertEquals(calls, source.readCalls, "Closing must not drain the source");
+        }
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("codecs")
+    void testSkipAvailableWithoutRefilling(final String name, final BaseNCodec codec) throws IOException {
+        // 600 bytes form complete blocks and lines and exceed the 512-byte buffer used by skip().
+        final byte[] decoded = payload(600);
+        final byte[] encoded = codec.encode(decoded);
+        for (final boolean encode : new boolean[] { false, true }) {
+            final byte[] input = encode ? decoded : encoded;
+            final byte[] expected = encode ? encoded : decoded;
+            final EofTrackingInputStream source = new EofTrackingInputStream(input, input.length, codec instanceof Base58);
+            try (InputStream stream = newStream(source, codec, encode)) {
+                assertEquals(expected[0] & 0xff, stream.read());
+                final int calls = source.readCalls;
+                assertAvailable(expected.length - 1, stream, source);
+                assertEquals(expected.length - 1, stream.skip(stream.available()));
+                assertAvailable(0, stream, source);
+                assertEquals(calls, source.readCalls, "Skipping the available bytes must not read from the source");
+            }
         }
     }
 

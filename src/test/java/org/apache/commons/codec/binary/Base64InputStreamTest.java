@@ -52,7 +52,7 @@ class Base64InputStreamTest {
     private static final String STRING_FIXTURE = "Hello World";
 
     /**
-     * Tests skipping past the end of a stream.
+     * Tests availability before the first read and after skipping past the end of the stream.
      *
      * @throws Throwable
      *             Thrown for some failure scenarios.
@@ -61,7 +61,7 @@ class Base64InputStreamTest {
     void testAvailable() throws Throwable {
         final InputStream ins = new ByteArrayInputStream(StringUtils.getBytesIso8859_1(ENCODED_B64));
         try (Base64InputStream b64stream = new Base64InputStream(ins)) {
-            assertEquals(1, b64stream.available());
+            assertEquals(0, b64stream.available());
             assertEquals(6, b64stream.skip(10));
             // End of stream reached
             assertEquals(0, b64stream.available());

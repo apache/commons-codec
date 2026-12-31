@@ -47,7 +47,7 @@ class Base32InputStreamTest {
     private static final String STRING_FIXTURE = "Hello World";
 
     /**
-     * Tests skipping past the end of a stream.
+     * Tests availability before the first read and after skipping past the end of the stream.
      *
      * @throws Throwable
      *             Thrown for some failure scenarios.
@@ -56,7 +56,7 @@ class Base32InputStreamTest {
     void testAvailable() throws Throwable {
         final InputStream ins = new ByteArrayInputStream(StringUtils.getBytesIso8859_1(ENCODED_FOO));
         try (Base32InputStream b32stream = new Base32InputStream(ins)) {
-            assertEquals(1, b32stream.available());
+            assertEquals(0, b32stream.available());
             assertEquals(3, b32stream.skip(10));
             // End of stream reached
             assertEquals(0, b32stream.available());

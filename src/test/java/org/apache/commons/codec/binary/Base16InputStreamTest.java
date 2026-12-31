@@ -43,7 +43,7 @@ class Base16InputStreamTest {
     private static final String STRING_FIXTURE = "Hello World";
 
     /**
-     * Tests skipping past the end of a stream.
+     * Tests availability before the first read and after skipping past the end of the stream.
      *
      * @throws IOException Thrown for some failure scenarios.
      */
@@ -51,7 +51,7 @@ class Base16InputStreamTest {
     void testAvailable() throws IOException {
         final InputStream ins = new ByteArrayInputStream(StringUtils.getBytesIso8859_1(ENCODED_B16));
         try (Base16InputStream b16Stream = new Base16InputStream(ins)) {
-            assertEquals(1, b16Stream.available());
+            assertEquals(0, b16Stream.available());
             assertEquals(6, b16Stream.skip(10));
             // End of stream reached
             assertEquals(0, b16Stream.available());

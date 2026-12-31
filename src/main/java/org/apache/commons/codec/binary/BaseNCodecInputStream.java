@@ -33,7 +33,8 @@ import org.apache.commons.codec.binary.BaseNCodec.StreamContext;
  *
  * <p>
  * The {@link #read(byte[])} and {@link #read(byte[], int, int)} methods return available output without waiting to fill the caller's buffer.
- * A short read can be followed by more data or a validation error. {@link Base58InputStream} requires the entire input before it can produce output.
+ * A short read or a zero result from {@link #available()} can be followed by more data or a validation error. {@link Base58InputStream} requires the
+ * entire input before it can produce output.
  * </p>
  *
  * <p>
@@ -150,14 +151,19 @@ public class BaseNCodecInputStream<C extends BaseNCodec, T extends BaseNCodecInp
     }
 
     /**
-     * Gets an indicator of whether more output may be available.
+     * Gets the number of encoded or decoded bytes buffered for reading.
      *
      * <p>
-     * A value of one does not guarantee a nonblocking read. Buffered output remains available after successful conversion at EOF until the output is consumed
-     * or this stream is closed. This method does not read from or query the underlying stream.
+     * This method neither reads from nor queries the underlying stream. It returns zero before the first read or skip and whenever the output buffer is
+     * empty, even if more input is available. To detect EOF, read until {@link #read()} returns {@code -1}.
      * </p>
      *
-     * @return {@code 0} if this stream is closed, the codec rejected the input, or the codec reached EOF and no buffered output remains, {@code 1} otherwise.
+     * <p>
+     * The count excludes bytes already read or skipped. After the codec reaches EOF, this method continues to count any remaining buffered output.
+     * It returns zero if this stream is closed or the codec has rejected the input.
+     * </p>
+     *
+     * @return The number of buffered output bytes that can be read or skipped without blocking.
      * @throws IOException Thrown if an I/O error occurs.
      * @since 1.7
      */
@@ -166,8 +172,7 @@ public class BaseNCodecInputStream<C extends BaseNCodec, T extends BaseNCodecInp
         if (closed.get() || context.hasFailed()) {
             return 0;
         }
-        // Report EOF only after all buffered output has been consumed.
-        return context.eof && !baseNCodec.hasData(context) ? 0 : 1;
+        return baseNCodec.available(context);
     }
 
     /**
