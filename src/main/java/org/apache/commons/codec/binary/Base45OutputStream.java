@@ -24,8 +24,12 @@ import java.io.OutputStream;
  *
  * <p>
  * After the last write, call {@link #close()} to finish the final block and close the underlying stream. To keep the underlying stream open, call
- * {@link #eof()} followed by {@link #flush()}. Further nonempty writes throw {@link java.io.IOException}. After a decoding failure or {@link #close()},
- * nonempty writes and calls to {@link #flush()} throw {@link java.io.IOException}.
+ * {@link #eof()} followed by {@link #flush()}. Further nonempty writes throw {@link java.io.IOException}.
+ * </p>
+ *
+ * <p>
+ * After a decoding failure, a failed write to the underlying stream, or {@link #close()}, nonempty writes and calls to {@link #flush()} throw
+ * {@link java.io.IOException}. If only the underlying stream's {@code flush()} fails, you can retry {@link #flush()} while this stream is open.
  * </p>
  *
  * @see Base45

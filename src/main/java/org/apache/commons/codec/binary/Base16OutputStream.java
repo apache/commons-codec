@@ -31,8 +31,12 @@ import org.apache.commons.codec.binary.BaseNCodecOutputStream.AbstractBuilder; /
  *
  * <p>
  * After the last write, call {@link #eof()} or {@link #close()}. This completes validation of the final digit when decoding.
- * Further nonempty writes throw {@link java.io.IOException}. You can call {@link #flush()} after a successful {@link #eof()} until the stream is closed.
- * After a decoding failure or {@link #close()}, nonempty writes and calls to {@link #flush()} throw {@link java.io.IOException}.
+ * Further nonempty writes throw {@link java.io.IOException}. You can call {@link #flush()} after a successful {@link #eof()}.
+ * </p>
+ *
+ * <p>
+ * After a decoding failure, a failed write to the underlying stream, or {@link #close()}, nonempty writes and calls to {@link #flush()} throw
+ * {@link java.io.IOException}. If only the underlying stream's {@code flush()} fails, you can retry {@link #flush()} while this stream is open.
  * </p>
  *
  * @since 1.15

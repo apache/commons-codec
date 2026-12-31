@@ -359,41 +359,76 @@ public abstract class BaseNCodec implements BinaryEncoder, BinaryDecoder {
         }
     }
 
-    /** Keeps a stream's codec failure separate from recoverable errors in the underlying stream. */
+    /**
+     * Tracks terminal codec and destination write failures independently of retryable source read and destination flush errors.
+     */
     static final class StreamContext extends Context {
 
-        /** The first codec failure that prevents further conversion. */
-        private IOException failure;
+        /** The exact exception reported to the caller when conversion or writing failed. */
+        private Throwable failure;
+
+        /** The codec error or destination write failure to report as the cause on subsequent calls. */
+        private Throwable retryCause;
 
         /**
          * Reports a previous failure with a fresh exception to avoid self-suppression.
          *
-         * @throws IOException Thrown if the codec has already rejected the input.
+         * @throws IOException Thrown if conversion cannot continue.
          */
         void checkFailure() throws IOException {
             if (failure != null) {
-                throw new IOException(failure.getMessage(), failure.getCause());
+                throw new IOException(failure.getMessage(), retryCause);
             }
+        }
+
+        /**
+         * Records a codec failure, preserving the original codec exception as the cause on subsequent calls.
+         *
+         * @param failure The I/O exception wrapping the codec error.
+         */
+        void fail(final IOException failure) {
+            fail(failure, failure.getCause());
         }
 
         /**
          * Records a terminal failure and discards any accumulated input or pending output.
          *
-         * @param cause The codec failure.
+         * @param failure The exception reported to the caller.
+         * @param retryCause The cause to use on subsequent calls.
          */
-        void fail(final IOException cause) {
-            failure = cause;
+        private void fail(final Throwable failure, final Throwable retryCause) {
+            this.failure = failure;
+            this.retryCause = retryCause;
             buffer = null;
             pos = readPos = 0;
         }
 
         /**
+         * Records a failure writing to the destination.
+         *
+         * @param failure The exception thrown by the destination.
+         */
+        void failWrite(final Throwable failure) {
+            fail(failure, failure);
+        }
+
+        /**
          * Tests whether further conversion is prohibited.
          *
-         * @return Whether the codec has failed.
+         * @return Whether the stream has failed.
          */
         boolean hasFailed() {
             return failure != null;
+        }
+
+        /**
+         * Tests whether an exception has already been reported as a terminal failure.
+         *
+         * @param candidate The exception to compare.
+         * @return Whether this is the same exception instance.
+         */
+        boolean isFailure(final Throwable candidate) {
+            return failure == candidate;
         }
     }
 

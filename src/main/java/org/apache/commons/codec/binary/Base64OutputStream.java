@@ -38,8 +38,12 @@ import org.apache.commons.codec.binary.BaseNCodecOutputStream.AbstractBuilder; /
  * <p>
  * Decoding is lenient by default. The first padding byte ends lenient decoding, and subsequent input is ignored until the caller signals EOF or
  * closes the stream. Strict decoding requires the configured alphabet, padding, and line separators and rejects invalid trailing bits. Validation
- * can fail with {@link java.io.IOException} during a write or when {@link #eof()} or {@link #close()} finishes decoding. After a decoding failure,
- * the stream discards pending output and rejects further nonempty writes and calls to {@link #flush()} with {@link java.io.IOException}.
+ * can fail with {@link java.io.IOException} during a write or when {@link #eof()} or {@link #close()} finishes decoding.
+ * </p>
+ *
+ * <p>
+ * If decoding or a write to the underlying stream fails, this stream discards pending output. Further nonempty writes and calls to {@link #flush()}
+ * throw {@link java.io.IOException}. If only the underlying stream's {@code flush()} fails, you can retry {@link #flush()} while this stream is open.
  * </p>
  *
  * @since 1.4

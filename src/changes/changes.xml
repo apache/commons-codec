@@ -92,6 +92,7 @@ The <action> type attribute can be add,update,fix,remove.
       <action type="fix" dev="ggregory" due-to="Gary Gregory">Preserve the original exception in BaseNCodecOutputStream.close() when flushing and closing the underlying stream throw the same exception instance.</action>
       <action type="fix" dev="ggregory" due-to="Gary Gregory">Reject BaseNCodecOutputStream.flush() with IOException after close() while continuing to allow it after eof().</action>
       <action type="fix" dev="ggregory" due-to="Gary Gregory">Make decoding failures terminal in BaseNCodecInputStream and BaseNCodecOutputStream and discard pending output after malformed input.</action>
+      <action type="fix" dev="ggregory" due-to="Gary Gregory">Stop BaseNCodecOutputStream from writing further output after a destination write fails. Allow retries when only the destination's flush() fails.</action>
       <!-- ADD -->
       <!-- UPDATE -->
       <action type="update" dev="ggregory" due-to="Gary Gregory">Bump org.apache.commons:commons-parent from 105 to 108.</action>

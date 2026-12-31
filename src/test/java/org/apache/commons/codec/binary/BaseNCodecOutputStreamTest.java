@@ -28,6 +28,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.util.Arrays;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CyclicBarrier;
@@ -94,9 +95,58 @@ public class BaseNCodecOutputStreamTest extends AbstractBaseNOutputStreamTest {
         assertThrows(IndexOutOfBoundsException.class, () -> stream.write(data, 1, Integer.MAX_VALUE));
     }
 
+    /** Fails once after accepting a prefix so that any retries or final bytes written during close are observable. */
+    private static OutputStream failWriteAfter(final TrackingOutputStream sink, final int accepted, final IOException failure) {
+        return new OutputStream() {
+            private boolean failed;
+
+            @Override
+            public void close() throws IOException {
+                sink.close();
+            }
+
+            @Override
+            public void flush() throws IOException {
+                sink.flush();
+            }
+
+            @Override
+            public void write(final int b) throws IOException {
+                if (!failed && sink.size() == accepted) {
+                    failed = true;
+                    throw failure;
+                }
+                sink.write(b);
+            }
+        };
+    }
+
     @Override
     OutputStream newOutputStream() {
         return new BaseNCodecOutputStream<>(new ByteArrayOutputStream(), new NoOpBaseNCodec(), true);
+    }
+
+    @Test
+    void testCloseAfterDecodingFailureComparesReportedException() throws IOException {
+        for (final boolean sameFailure : new boolean[] { false, true }) {
+            final TrackingOutputStream sink = new TrackingOutputStream();
+            final Base16OutputStream stream = Base16OutputStream.builder().setOutputStream(sink).setEncode(false).get();
+            final IOException failure = assertThrows(IOException.class, () -> stream.write('!'));
+            sink.onFirstClose = () -> {
+                if (sameFailure) {
+                    throw failure;
+                }
+                throw (IllegalArgumentException) failure.getCause();
+            };
+            if (sameFailure) {
+                stream.close();
+            } else {
+                assertSame(failure.getCause(), assertThrows(IllegalArgumentException.class, stream::close));
+            }
+            stream.close();
+            assertEquals(1, sink.closes);
+            assertEquals(0, sink.flushes);
+        }
     }
 
     @Test
@@ -321,6 +371,30 @@ public class BaseNCodecOutputStreamTest extends AbstractBaseNOutputStreamTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("org.apache.commons.codec.binary.BaseNCodecInputStreamTest#codecs")
+    void testDestinationFlushFailureAfterEofCanBeRetried(final String name, final BaseNCodec codec) throws IOException {
+        final byte[] decoded = { 1 };
+        final byte[] encoded = codec.encode(decoded);
+        for (final boolean encode : new boolean[] { false, true }) {
+            final TrackingOutputStream sink = new TrackingOutputStream();
+            final IOException failure = new IOException("Destination flush failed");
+            sink.onFirstFlush = () -> {
+                throw failure;
+            };
+            try (BaseNCodecOutputStream<?, ?, ?> stream = new BaseNCodecOutputStream<>(sink, codec, encode)) {
+                stream.write(encode ? decoded : encoded);
+                stream.eof();
+                assertSame(failure, assertThrows(IOException.class, stream::flush));
+                assertArrayEquals(encode ? encoded : decoded, sink.toByteArray());
+                stream.flush();
+            }
+            assertEquals(3, sink.flushes);
+            assertEquals(1, sink.closes);
+            assertArrayEquals(encode ? encoded : decoded, sink.toByteArray());
+        }
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("org.apache.commons.codec.binary.BaseNCodecInputStreamTest#codecs")
     void testDestinationFlushFailureCanBeRetried(final String name, final BaseNCodec codec) throws IOException {
         final byte[] decoded = { 0, 1, 2, 3, 4, 5, 6 };
         final byte[] encoded = codec.encode(decoded);
@@ -341,6 +415,70 @@ public class BaseNCodecOutputStreamTest extends AbstractBaseNOutputStreamTest {
         assertEquals(3, sink.flushes);
         assertEquals(1, sink.closes);
         assertArrayEquals(decoded, sink.toByteArray());
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("org.apache.commons.codec.binary.BaseNCodecInputStreamTest#codecs")
+    void testDestinationWriteFailureIsTerminal(final String name, final BaseNCodec codec) throws IOException {
+        final byte[] decoded = { 1, 2, 3, 4, 5, 6, 7 };
+        final byte[] encoded = codec.encode(decoded);
+        for (final boolean encode : new boolean[] { false, true }) {
+            final byte[] input = encode ? decoded : encoded;
+            for (final int accepted : new int[] { 0, 1 }) {
+                final TrackingOutputStream sink = new TrackingOutputStream();
+                final IOException failure = new IOException("Destination write failed");
+                final BaseNCodecOutputStream<?, ?, ?> stream = new BaseNCodecOutputStream<>(failWriteAfter(sink, accepted, failure), codec, encode);
+                if (codec instanceof Base58) {
+                    // Base58 writes to the destination only when flushing the result after EOF.
+                    stream.write(input);
+                    stream.eof();
+                    assertSame(failure, assertThrows(IOException.class, stream::flush));
+                } else {
+                    assertSame(failure, assertThrows(IOException.class, () -> stream.write(input)));
+                }
+                assertWritesRejected(stream);
+                assertSame(failure, assertThrows(IOException.class, stream::flush).getCause());
+                if (!(codec instanceof Base58)) {
+                    assertSame(failure, assertThrows(IOException.class, stream::eof).getCause());
+                }
+                stream.eof();
+                stream.close();
+                stream.close();
+                assertEquals(0, sink.flushes);
+                assertEquals(1, sink.closes);
+                assertArrayEquals(Arrays.copyOf(encode ? encoded : decoded, accepted), sink.toByteArray());
+            }
+        }
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("org.apache.commons.codec.binary.BaseNCodecInputStreamTest#codecs")
+    void testDestinationWriteFailureWithTryWithResources(final String name, final BaseNCodec codec) throws IOException {
+        // Leave a partial block for Base32, Base45 and Base64. Base58 first writes during close.
+        final byte[] input = { 1, 2, 3, 4, 5, 6, 7 };
+        for (final boolean sameFailure : new boolean[] { false, true }) {
+            final TrackingOutputStream sink = new TrackingOutputStream();
+            final IOException writeFailure = new IOException("Destination write failed");
+            final IOException closeFailure = sameFailure ? writeFailure : new IOException("Destination close failed");
+            sink.onFirstClose = () -> {
+                throw closeFailure;
+            };
+            final BaseNCodecOutputStream<?, ?, ?> stream = new BaseNCodecOutputStream<>(failWriteAfter(sink, 1, writeFailure), codec, true);
+            assertSame(writeFailure, assertThrows(IOException.class, () -> {
+                try (OutputStream output = stream) {
+                    output.write(input);
+                }
+            }));
+            assertEquals(sameFailure ? 0 : 1, writeFailure.getSuppressed().length);
+            if (!sameFailure) {
+                assertSame(closeFailure, writeFailure.getSuppressed()[0]);
+            }
+            stream.eof();
+            stream.close();
+            assertEquals(0, sink.flushes);
+            assertEquals(1, sink.closes);
+            assertArrayEquals(Arrays.copyOf(codec.encode(input), 1), sink.toByteArray());
+        }
     }
 
     @ParameterizedTest(name = "{0}")
