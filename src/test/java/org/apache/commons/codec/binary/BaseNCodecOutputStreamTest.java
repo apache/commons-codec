@@ -18,6 +18,7 @@
 package org.apache.commons.codec.binary;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -48,13 +49,16 @@ import org.junit.jupiter.params.provider.MethodSource;
  */
 public class BaseNCodecOutputStreamTest extends AbstractBaseNOutputStreamTest {
 
-    /** Counts flushes and closes and allows a callback on the first of each operation. */
+    /** Tracks bulk writes, flushes and closes and allows a callback on the first of each operation. */
     private static final class TrackingOutputStream extends ByteArrayOutputStream {
 
+        private int bulkWrites;
         private int closes;
         private int flushes;
+        private byte[] lastBuffer;
         private IORunnable onFirstClose = IORunnable.noop();
         private IORunnable onFirstFlush = IORunnable.noop();
+        private Runnable onFirstWrite;
 
         @Override
         public synchronized void close() throws IOException {
@@ -71,6 +75,15 @@ public class BaseNCodecOutputStreamTest extends AbstractBaseNOutputStreamTest {
             if (++flushes == 1) {
                 onFirstFlush.run();
             }
+        }
+
+        @Override
+        public synchronized void write(final byte[] data, final int offset, final int length) {
+            if (++bulkWrites == 1 && onFirstWrite != null) {
+                onFirstWrite.run();
+            }
+            lastBuffer = data;
+            super.write(data, offset, length);
         }
     }
 
@@ -533,6 +546,59 @@ public class BaseNCodecOutputStreamTest extends AbstractBaseNOutputStreamTest {
     }
 
     @ParameterizedTest(name = "{0}")
+    @MethodSource("org.apache.commons.codec.binary.BaseNCodecInputStreamTest#largeCodecs")
+    void testFlushLargeOutputOnce(final String name, final BaseNCodec codec) throws IOException {
+        // Complete blocks and lines produce all output before EOF except for Base58, which converts only at EOF.
+        final byte[] decoded = new byte[9000];
+        for (int i = 0; i < decoded.length; i++) {
+            decoded[i] = (byte) i;
+        }
+        final byte[] encoded = codec.encode(decoded);
+        for (final boolean encode : new boolean[] { false, true }) {
+            final byte[] input = encode ? decoded : encoded;
+            final byte[] expected = encode ? encoded : decoded;
+            final TrackingOutputStream sink = new TrackingOutputStream();
+            try (BaseNCodecOutputStream<?, ?, ?> stream = new BaseNCodecOutputStream<>(sink, codec, encode)) {
+                stream.write(input);
+                assertEquals(0, sink.flushes);
+                assertEquals(codec instanceof Base58 ? 0 : 1, sink.bulkWrites);
+                stream.flush();
+                assertEquals(codec instanceof Base58 ? 0 : expected.length, sink.size());
+                stream.eof();
+                stream.flush();
+                stream.flush();
+                assertEquals(1, sink.bulkWrites);
+                assertArrayEquals(expected, sink.toByteArray());
+            }
+            assertEquals(1, sink.bulkWrites);
+            assertEquals(4, sink.flushes);
+            assertEquals(1, sink.closes);
+        }
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("org.apache.commons.codec.binary.BaseNCodecInputStreamTest#incrementalCodecs")
+    void testFlushReusesBuffer(final String name, final BaseNCodec codec) throws IOException {
+        // Both batches end on complete blocks and lines. The shorter second batch must not include stale bytes from the first.
+        final byte[] decoded = new byte[90];
+        Arrays.fill(decoded, 60, decoded.length, (byte) 1);
+        final byte[] encoded = codec.encode(decoded);
+        for (final boolean encode : new boolean[] { false, true }) {
+            final byte[] input = encode ? decoded : encoded;
+            final TrackingOutputStream sink = new TrackingOutputStream();
+            try (OutputStream stream = new BaseNCodecOutputStream<>(sink, codec, encode)) {
+                final int split = input.length * 2 / 3;
+                stream.write(input, 0, split);
+                final byte[] firstBuffer = sink.lastBuffer;
+                stream.write(input, split, input.length - split);
+                assertEquals(2, sink.bulkWrites);
+                assertSame(firstBuffer, sink.lastBuffer);
+            }
+            assertArrayEquals(encode ? encoded : decoded, sink.toByteArray());
+        }
+    }
+
+    @ParameterizedTest(name = "{0}")
     @MethodSource("org.apache.commons.codec.binary.BaseNCodecInputStreamTest#paddedCodecs")
     void testLenientPaddingStillIgnoresLaterWrites(final String name, final BaseNCodec codec) throws IOException {
         final byte[] decoded = { 'A' };
@@ -562,6 +628,40 @@ public class BaseNCodecOutputStreamTest extends AbstractBaseNOutputStreamTest {
             sink.onFirstClose = stream::close;
             stream.close();
             assertClosedOnce(stream, sink, encode ? encoded : decoded);
+        }
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("org.apache.commons.codec.binary.BaseNCodecInputStreamTest#codecs")
+    void testReentrantEofDuringWrite(final String name, final BaseNCodec codec) throws IOException {
+        // The destination signals EOF before copying the first batch. Finalizing a partial block must not overwrite that batch.
+        final byte[] decoded = { 0, 1, 2, 3, 4, 5, 6 };
+        final byte[] encoded = codec.encode(decoded);
+        for (final boolean encode : new boolean[] { false, true }) {
+            final TrackingOutputStream sink = new TrackingOutputStream();
+            try (BaseNCodecOutputStream<?, ?, ?> stream = new BaseNCodecOutputStream<>(sink, codec, encode)) {
+                sink.onFirstWrite = () -> assertDoesNotThrow(stream::eof);
+                stream.write(encode ? decoded : encoded);
+            }
+            assertArrayEquals(encode ? encoded : decoded, sink.toByteArray());
+        }
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("org.apache.commons.codec.binary.BaseNCodecInputStreamTest#codecs")
+    void testReentrantFlushDuringWrite(final String name, final BaseNCodec codec) throws IOException {
+        final byte[] decoded = { 0, 1, 2, 3, 4, 5, 6 };
+        final byte[] encoded = codec.encode(decoded);
+        for (final boolean encode : new boolean[] { false, true }) {
+            final TrackingOutputStream sink = new TrackingOutputStream();
+            try (BaseNCodecOutputStream<?, ?, ?> stream = new BaseNCodecOutputStream<>(sink, codec, encode)) {
+                sink.onFirstWrite = () -> assertDoesNotThrow(stream::flush);
+                stream.write(encode ? decoded : encoded);
+                stream.eof();
+                stream.flush();
+            }
+            assertEquals(3, sink.flushes);
+            assertArrayEquals(encode ? encoded : decoded, sink.toByteArray());
         }
     }
 

@@ -38,6 +38,11 @@ import org.apache.commons.codec.binary.BaseNCodecOutputStream.AbstractBuilder;
  * </p>
  *
  * <p>
+ * This stream writes converted bytes directly from a reusable buffer. An underlying stream that needs to retain the data must copy the specified
+ * range before its {@link OutputStream#write(byte[], int, int)} method returns.
+ * </p>
+ *
+ * <p>
  * If decoding fails or a write to the underlying stream fails, this stream discards pending output. Further nonempty writes and calls to
  * {@link #flush()} throw {@link IOException}. Closing the stream still closes the underlying stream. Bytes already written to it cannot be withdrawn.
  * If a {@link Base58OutputStream} rejects a write that exceeds its input limit, the caller can still write data within the remaining limit.
@@ -264,11 +269,12 @@ public class BaseNCodecOutputStream<C extends BaseNCodec, T extends BaseNCodecOu
     }
 
     /**
-     * Writes available output and flushes the underlying stream.
+     * Writes available output directly from the codec buffer and flushes the underlying stream.
      *
      * <p>
      * This method does not signal end of input. It can be called after a successful {@link #eof()}. If writing the available output fails,
-     * further flushes and nonempty writes fail. If only the underlying stream's {@code flush()} fails, this method can be retried while the stream is open.
+     * further flushes and nonempty writes fail. If only the underlying stream's {@code flush()} fails, this method can be retried while the stream is open
+     * without writing the same output again.
      * </p>
      *
      * @throws IOException Thrown if this stream is closed, decoding or a destination write previously failed, or an I/O error occurs.
@@ -283,25 +289,28 @@ public class BaseNCodecOutputStream<C extends BaseNCodec, T extends BaseNCodecOu
     }
 
     /**
-     * Flushes this output stream and forces any buffered output bytes to be written out to the stream. If propagate is true, the wrapped stream will also be
-     * flushed.
+     * Writes the unread portion of the codec buffer to the underlying stream. The buffer can be reused once the write returns.
      *
-     * @param propagate boolean flag to indicate whether the wrapped OutputStream should also be flushed.
+     * @param propagate Whether to flush the underlying stream after writing.
      * @throws IOException Thrown if an I/O error occurs.
      */
     private void flush(final boolean propagate) throws IOException {
-        final int avail = baseNCodec.available(context);
-        if (avail > 0) {
-            final byte[] buf = new byte[avail];
-            final int c = baseNCodec.readResults(buf, 0, avail, context);
-            if (c > 0) {
-                try {
-                    out.write(buf, 0, c);
-                } catch (final Throwable failure) {
-                    // The destination may have accepted a prefix. Retrying or finishing the conversion could corrupt its output.
-                    context.failWrite(failure);
-                    throw failure;
-                }
+        final int length = baseNCodec.available(context);
+        if (length > 0) {
+            final byte[] buffer = context.buffer;
+            final int offset = context.readPos;
+            // A reentrant flush must not repeat this batch, and a reentrant eof() must not overwrite it during the write.
+            context.pos = context.readPos = 0;
+            context.buffer = null;
+            try {
+                out.write(buffer, offset, length);
+            } catch (final Throwable failure) {
+                // The destination may have accepted a prefix. Retrying or finishing the conversion could corrupt its output.
+                context.failWrite(failure);
+                throw failure;
+            }
+            if (context.buffer == null && !context.hasFailed()) {
+                context.buffer = buffer;
             }
         }
         if (propagate) {
