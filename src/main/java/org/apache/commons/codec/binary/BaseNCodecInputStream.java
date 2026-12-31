@@ -32,6 +32,11 @@ import org.apache.commons.codec.binary.BaseNCodec.StreamContext;
  * Decodes or encodes Base-N data read from an input stream.
  *
  * <p>
+ * The {@link #read(byte[])} and {@link #read(byte[], int, int)} methods return available output without waiting to fill the caller's buffer.
+ * A short read can be followed by more data or a validation error. {@link Base58InputStream} requires the entire input before it can produce output.
+ * </p>
+ *
+ * <p>
  * Read to EOF to complete conversion and validation. Reaching EOF leaves the underlying stream open. Calling {@link #close()} closes the underlying
  * stream without reading any remaining input. Subsequent nonempty reads and positive skips throw {@link IOException}, even if output was buffered.
  * </p>
@@ -262,13 +267,18 @@ public class BaseNCodecInputStream<C extends BaseNCodec, T extends BaseNCodecInp
      * Reads up to {@code len} bytes into {@code array} starting at {@code offset}.
      *
      * <p>
+     * A nonempty read returns buffered output without reading the underlying stream again. If no output is buffered, this method may block while
+     * reading enough input to produce output or reach EOF. It can return fewer than {@code len} bytes even when more input follows.
+     * </p>
+     *
+     * <p>
      * While this stream is open, buffered output remains readable after successful conversion at EOF. Once that output is drained, further nonempty reads
      * return {@code -1} without reading the underlying stream again. After {@link #close()}, only valid zero-length reads succeed.
      * </p>
      *
      * <p>
      * If decoding fails or a {@link Base58InputStream} exceeds its cumulative input limit, this and subsequent nonempty reads throw {@link IOException}.
-     * Bytes already copied to the destination array remain there. Valid zero-length reads still return zero.
+     * Earlier reads may already have returned data. Valid zero-length reads still return zero.
      * </p>
      *
      * @param array  The destination byte array.
@@ -292,28 +302,11 @@ public class BaseNCodecInputStream<C extends BaseNCodec, T extends BaseNCodecInp
             throw new IOException("Stream closed");
         }
         context.checkFailure();
-        int readLen = 0;
-        /*
-         * Rationale for while-loop on (readLen == 0): ----- Base32.readResults() usually returns > 0 or EOF (-1). In the rare case where it returns 0, we just
-         * keep trying.
-         *
-         * This is essentially an undocumented contract for InputStream implementers that want their code to work properly with java.io.InputStreamReader, since
-         * the latter hates it when InputStream.read(byte[]) returns a zero. Unfortunately our readResults() call must return 0 if a large amount of the data
-         * being decoded was non-base32, so this while-loop enables proper interop with InputStreamReader for that scenario. ----- This is a fix for CODEC-101
-         */
-        // Attempt to read the request length
-        while (readLen < len) {
-            if (!context.eof && !baseNCodec.hasData(context)) {
-                fillBuffer();
-            }
-            final int read = baseNCodec.readResults(array, offset + readLen, len - readLen, context);
-            if (read < 0) {
-                // Return the amount read or EOF
-                return readLen != 0 ? readLen : -1;
-            }
-            readLen += read;
+        // A partial block or ignored input can produce no output (CODEC-101). Once output is ready, another source read could block.
+        while (!context.eof && !baseNCodec.hasData(context)) {
+            fillBuffer();
         }
-        return readLen;
+        return baseNCodec.readResults(array, offset, len, context);
     }
 
     /**

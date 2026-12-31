@@ -427,14 +427,13 @@ class Base64InputStreamTest {
     }
 
     /**
-     * Tests read using different buffer sizes
+     * Tests reading the entire decoded stream with different buffer sizes, allowing short reads.
      *
-     * @throws Exception
-     *             Thrown for some failure scenarios.
+     * @throws IOException Thrown if reading fails.
      */
     @Test
-    void testReadMultipleBufferSizes() throws Exception {
-        final byte[][] randomData = BaseNTestData.randomData(new Base64(0, null, false), 1024 * 64);
+    void testReadMultipleBufferSizes() throws IOException {
+        final byte[][] randomData = BaseNTestData.randomData(new Base64(), 1024 * 64);
         final byte[] encoded = randomData[1];
         final byte[] decoded = randomData[0];
         final ByteArrayInputStream bin = new ByteArrayInputStream(encoded);
@@ -442,10 +441,10 @@ class Base64InputStreamTest {
         try (Base64InputStream in = new Base64InputStream(bin)) {
             for (final int i : new int[] { 4 * 1024, 4 * 1024, 8 * 1024, 8 * 1024, 16 * 1024, 16 * 1024, 8 * 1024 }) {
                 final byte[] buf = new byte[i];
-                final int bytesRead = in.read(buf);
-                assertEquals(i, bytesRead);
-                out.write(buf, 0, bytesRead);
+                IOUtils.readFully(in, buf);
+                out.write(buf);
             }
+            assertEquals(-1, in.read());
         }
         assertArrayEquals(decoded, out.toByteArray());
     }

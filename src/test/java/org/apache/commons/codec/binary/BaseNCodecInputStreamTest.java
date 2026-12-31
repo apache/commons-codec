@@ -155,7 +155,7 @@ class BaseNCodecInputStreamTest {
                 final byte[] buffer = new byte[capacity + 2 * offset];
                 Arrays.fill(buffer, (byte) 0x5a);
                 final int count = readSize < 0 ? stream.read(buffer) : stream.read(buffer, offset, capacity);
-                assertEquals(Math.min(capacity, expected.length - position), count);
+                assertTrue(count > 0 && count <= Math.min(capacity, expected.length - position));
                 assertArrayEquals(Arrays.copyOfRange(expected, position, position + count), Arrays.copyOfRange(buffer, offset, offset + count));
                 if (offset != 0) {
                     assertEquals(0x5a, buffer[0]);
@@ -255,6 +255,11 @@ class BaseNCodecInputStreamTest {
                 Arguments.of(new Base45(), "0", true),
                 Arguments.of(new Base58(), "0", true),
                 Arguments.of(base64, "Zh==", true));
+    }
+
+    /** Supplies codecs that can produce output before the source reaches EOF. */
+    static Stream<Arguments> incrementalCodecs() {
+        return codecs().filter(arguments -> !(arguments.get()[1] instanceof Base58));
     }
 
     static Stream<Arguments> largeCodecs() {
@@ -751,6 +756,26 @@ class BaseNCodecInputStreamTest {
     }
 
     @ParameterizedTest(name = "{0}")
+    @MethodSource("incrementalCodecs")
+    void testReadDoesNotWaitForPipeToClose(final String name, final BaseNCodec codec) throws IOException {
+        // Thirty bytes form complete blocks and complete lines for the chunked configurations.
+        final byte[] decoded = payload(30);
+        final byte[] encoded = codec.encode(decoded);
+        for (final boolean encode : new boolean[] { false, true }) {
+            final byte[] expected = encode ? encoded : decoded;
+            try (PipedInputStream source = new PipedInputStream();
+                    PipedOutputStream writer = new PipedOutputStream(source);
+                    InputStream stream = newStream(source, codec, encode)) {
+                writer.write(encode ? decoded : encoded);
+                writer.flush();
+                final byte[] buffer = new byte[expected.length + 1];
+                assertTimeoutPreemptively(Duration.ofSeconds(5), () -> assertEquals(expected.length, stream.read(buffer)));
+                assertArrayEquals(expected, Arrays.copyOf(buffer, expected.length));
+            }
+        }
+    }
+
+    @ParameterizedTest(name = "{0}")
     @MethodSource("codecs")
     void testReadOffsetPlusLengthOverflow(final String name, final BaseNCodec codec) throws IOException {
         final byte[] decoded = { 'A' };
@@ -767,6 +792,37 @@ class BaseNCodecInputStreamTest {
                 assertEquals(0, stream.read(buffer, buffer.length, 0));
                 assertEquals(expected.length, stream.read(buffer, 1, expected.length));
                 assertArrayEquals(expected, Arrays.copyOfRange(buffer, 1, buffer.length));
+            }
+        }
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("codecs")
+    void testReadReturnsBufferedOutputWithoutRefilling(final String name, final BaseNCodec codec) throws IOException {
+        final byte[] decoded = payload(30);
+        final byte[] encoded = codec.encode(decoded);
+        for (final boolean encode : new boolean[] { false, true }) {
+            final byte[] input = encode ? decoded : encoded;
+            final byte[] expected = encode ? encoded : decoded;
+            // Only Base58 needs physical EOF before it can produce the first byte.
+            final boolean needsEof = codec instanceof Base58;
+            final EofTrackingInputStream source = new EofTrackingInputStream(input, input.length, needsEof);
+            try (InputStream stream = newStream(source, codec, encode)) {
+                assertEquals(expected[0] & 0xff, stream.read());
+                assertEquals(needsEof ? 1 : 0, source.eofReturns);
+                final int calls = source.readCalls;
+                final byte[] buffer = new byte[expected.length + 1];
+                Arrays.fill(buffer, (byte) 0x5a);
+                assertEquals(expected.length - 1, stream.read(buffer, 1, expected.length));
+                assertEquals(calls, source.readCalls);
+                assertEquals(0x5a, buffer[0]);
+                assertEquals(0x5a, buffer[expected.length]);
+                assertArrayEquals(Arrays.copyOfRange(expected, 1, expected.length), Arrays.copyOfRange(buffer, 1, expected.length));
+                if (needsEof) {
+                    assertFinished(stream, source);
+                } else {
+                    assertSame(source.unexpectedRead, assertThrows(IOException.class, stream::read));
+                }
             }
         }
     }

@@ -25,6 +25,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayInputStream;
+import java.io.IOException;
 import java.io.InputStream;
 
 import org.apache.commons.io.IOUtils;
@@ -273,21 +274,20 @@ class Base45InputStreamTest {
     }
 
     /**
-     * Tests skipping as a noop
+     * Tests that skipping zero bytes preserves both a complete block and the final byte.
      *
-     * @throws Throwable Thrown for some failure scenarios.
+     * @throws IOException Thrown if reading or skipping fails.
      */
     @Test
-    void testSkipNone() throws Throwable {
-        final String encoded = new String(new Base45().encode(StringUtils.getBytesUtf8("foo")));
-        final InputStream ins = new ByteArrayInputStream(StringUtils.getBytesIso8859_1(encoded));
-        try (Base45InputStream b45stream = new Base45InputStream(ins)) {
-            final byte[] actualBytes = new byte[3];
-            assertEquals(0, b45stream.skip(0));
-            b45stream.read(actualBytes, 0, actualBytes.length);
-            assertArrayEquals(actualBytes, new byte[] { 102, 111, 111 });
-            // End of stream reached
-            assertEquals(-1, b45stream.read());
+    void testSkipNone() throws IOException {
+        final byte[] decoded = StringUtils.getBytesUtf8("foo");
+        try (Base45InputStream stream = Base45InputStream.builder().setByteArray(new Base45().encode(decoded)).get()) {
+            final byte[] buffer = new byte[decoded.length];
+            assertEquals(0, stream.skip(0));
+            assertEquals(2, stream.read(buffer));
+            assertEquals(1, stream.read(buffer, 2, 1));
+            assertArrayEquals(decoded, buffer);
+            assertEquals(-1, stream.read());
         }
     }
 
