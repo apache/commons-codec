@@ -98,6 +98,7 @@ The <action> type attribute can be add,update,fix,remove.
       <action type="fix" dev="ggregory" due-to="Gary Gregory">Write directly from the codec buffer in BaseNCodecOutputStream.flush() to avoid allocating and copying a second array for each batch of output.</action>
       <action type="fix" dev="ggregory" due-to="Gary Gregory">Report Base58 encoding overflow at EOF as a terminal IOException in Base58InputStream and Base58OutputStream, preserving the ArithmeticException as the cause.</action>
       <action type="fix" dev="ggregory" due-to="Gary Gregory">Release codec buffers in BaseNCodecInputStream and BaseNCodecOutputStream when the final output is consumed or the stream is closed.</action>
+      <action type="fix" dev="ggregory" due-to="Gary Gregory">Prevent BaseNCodecInputStream from looping indefinitely when the underlying stream repeatedly returns zero bytes. Retry once before throwing IOException.</action>
       <!-- ADD -->
       <!-- UPDATE -->
       <action type="update" dev="ggregory" due-to="Gary Gregory">Bump org.apache.commons:commons-parent from 105 to 108.</action>

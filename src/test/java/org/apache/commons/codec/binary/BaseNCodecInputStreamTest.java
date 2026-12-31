@@ -52,6 +52,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.IntPredicate;
 import java.util.stream.Stream;
 
 import org.apache.commons.codec.CodecPolicy;
@@ -94,6 +95,11 @@ class BaseNCodecInputStreamTest {
 
         private IORunnable onFirstRead = IORunnable.noop();
 
+        /**
+         * Selects the source read calls that return zero without consuming input.
+         */
+        private IntPredicate returnZero = call -> false;
+
         EofTrackingInputStream(final byte[] data, final int chunkSize, final boolean allowEof) {
             this.data = data;
             this.chunkSize = chunkSize;
@@ -128,6 +134,9 @@ class BaseNCodecInputStreamTest {
             }
             if (++readCalls == 1) {
                 onFirstRead.run();
+            }
+            if (returnZero.test(readCalls)) {
+                return 0;
             }
             if (position == data.length) {
                 if (allowEof && eofReturns == 0) {
@@ -644,13 +653,16 @@ class BaseNCodecInputStreamTest {
         final byte[] decoded = payload(7);
         final byte[] encoded = codec.encode(decoded);
         for (final boolean encode : new boolean[] { false, true }) {
-            final EofTrackingInputStream source = new EofTrackingInputStream(encode ? decoded : encoded, 8192, true);
-            final InputStream stream = newStream(source, codec, encode);
-            source.onFirstRead = stream::close;
-            assertThrows(IOException.class, stream::read);
-            assertEquals(1, source.readCalls);
-            assertNull(getCodecBuffer(stream));
-            assertClosed(stream, source);
+            for (final boolean zero : new boolean[] { false, true }) {
+                final EofTrackingInputStream source = new EofTrackingInputStream(encode ? decoded : encoded, 8192, true);
+                final InputStream stream = newStream(source, codec, encode);
+                source.onFirstRead = stream::close;
+                source.returnZero = call -> zero && call == 1;
+                assertThrows(IOException.class, stream::read);
+                assertEquals(1, source.readCalls);
+                assertNull(getCodecBuffer(stream));
+                assertClosed(stream, source);
+            }
         }
     }
 
@@ -945,6 +957,24 @@ class BaseNCodecInputStreamTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("codecs")
+    void testReadRetriesIsolatedZeroByteReads(final String name, final BaseNCodec codec) throws IOException {
+        // Complete Base32 and Base64 blocks ensure that even lenient decoding must reach physical EOF.
+        final byte[] decoded = payload(15);
+        final byte[] encoded = codec.encode(decoded);
+        for (final boolean encode : new boolean[] { false, true }) {
+            final byte[] input = encode ? decoded : encoded;
+            final EofTrackingInputStream source = new EofTrackingInputStream(input, 1, true);
+            source.returnZero = call -> call % 2 == 1;
+            try (InputStream stream = newStream(source, codec, encode)) {
+                assertArrayEquals(encode ? encoded : decoded, readAll(stream, 3));
+                assertEquals(2 * (input.length + 1), source.readCalls, "Retry once before each byte and EOF");
+                assertFinished(stream, source);
+            }
+        }
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("codecs")
     void testReadReturnsBufferedOutputWithoutRefilling(final String name, final BaseNCodec codec) throws IOException {
         final byte[] decoded = payload(30);
         final byte[] encoded = codec.encode(decoded);
@@ -991,6 +1021,54 @@ class BaseNCodecInputStreamTest {
             stream.close();
             assertClosed(stream, source);
             assertEquals(calls, source.readCalls, "Closing must not drain the source");
+        }
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("codecs")
+    void testRepeatedZeroByteReadsAreRetryable(final String name, final BaseNCodec codec) throws IOException {
+        final byte[] decoded = payload(7);
+        final byte[] encoded = codec.encode(decoded);
+        for (final boolean encode : new boolean[] { false, true }) {
+            final EofTrackingInputStream source = new EofTrackingInputStream(encode ? decoded : encoded, 1, true);
+            // Keep the sequence finite so a regression cannot hang the test.
+            source.returnZero = call -> call <= 6;
+            try (InputStream stream = newStream(source, codec, encode)) {
+                final byte[] buffer = { 1, 2, 3 };
+                assertThrows(IOException.class, stream::read);
+                assertEquals(2, source.readCalls);
+                assertEquals(0, stream.read(buffer, 1, 0));
+                assertEquals(0, stream.skip(0));
+                assertThrows(IOException.class, () -> stream.read(buffer, 1, 1));
+                assertArrayEquals(new byte[] { 1, 2, 3 }, buffer);
+                assertEquals(4, source.readCalls);
+                assertThrows(IOException.class, () -> stream.skip(1));
+                assertEquals(6, source.readCalls);
+                assertEquals(0, source.position);
+                assertAvailable(0, stream, source);
+                assertArrayEquals(encode ? encoded : decoded, readAll(stream, 3));
+                assertFinished(stream, source);
+            }
+        }
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("codecs")
+    void testRepeatedZeroByteReadsPreservePartialInput(final String name, final BaseNCodec codec) throws IOException {
+        final byte[] decoded = payload(7);
+        final byte[] encoded = codec.encode(decoded);
+        for (final boolean encode : new boolean[] { false, true }) {
+            final EofTrackingInputStream source = new EofTrackingInputStream(encode ? decoded : encoded, 1, true);
+            source.returnZero = call -> call == 2 || call == 3;
+            try (InputStream stream = newStream(source, codec, encode)) {
+                final ByteArrayOutputStream output = new ByteArrayOutputStream();
+                assertThrows(IOException.class, () -> readSingleBytes(stream, output));
+                assertEquals(3, source.readCalls);
+                assertEquals(1, source.position);
+                readSingleBytes(stream, output);
+                assertArrayEquals(encode ? encoded : decoded, output.toByteArray());
+                assertFinished(stream, source);
+            }
         }
     }
 

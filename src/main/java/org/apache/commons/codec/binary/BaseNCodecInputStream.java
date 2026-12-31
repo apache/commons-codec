@@ -38,6 +38,11 @@ import org.apache.commons.codec.binary.BaseNCodec.StreamContext;
  * </p>
  *
  * <p>
+ * If the underlying stream returns zero bytes for a nonempty read, this stream retries once. Two consecutive zero-byte reads cause the current
+ * read or skip to throw {@link IOException}. The stream preserves partial codec input so that a later read can continue.
+ * </p>
+ *
+ * <p>
  * Read to EOF to complete conversion and validation. This stream reuses its codec buffer until conversion ends and all output has been read or skipped,
  * then releases it without closing the underlying stream. Calling {@link #close()} discards any unread output and closes the underlying stream without
  * reading any remaining input. Subsequent nonempty reads and positive skips throw {@link IOException}.
@@ -199,14 +204,21 @@ public class BaseNCodecInputStream<C extends BaseNCodec, T extends BaseNCodecInp
     }
 
     /**
-     * Reads and processes the next chunk or signals EOF to the codec.
+     * Reads and processes the next chunk or signals EOF to the codec. Retries an isolated zero-byte source read once.
      *
-     * @throws IOException Thrown if the source read fails, this stream is closed during the read, or the codec rejects the input.
+     * @throws IOException Thrown if two consecutive source reads return zero bytes, this stream is closed, the codec rejects input, or an I/O error occurs.
      */
     private void fillBuffer() throws IOException {
-        final int count = in.read(buf);
-        // The source may have closed this stream during the read.
+        int count = in.read(buf);
+        if (count == 0) {
+            // The source may have closed this stream during the first read.
+            getOpenContext();
+            count = in.read(buf);
+        }
         final StreamContext current = getOpenContext();
+        if (count == 0) {
+            throw new IOException("Underlying stream returned zero bytes on two consecutive reads");
+        }
         try {
             BaseNCodec.code(doEncode, baseNCodec, buf, 0, count, current);
         } catch (final IOException e) {
@@ -274,7 +286,7 @@ public class BaseNCodecInputStream<C extends BaseNCodec, T extends BaseNCodecInp
      * Reads one {@code byte} from this input stream.
      *
      * @return The byte as an integer in the range 0 to 255, or {@code -1} if EOF has been reached.
-     * @throws IOException Thrown if this stream is closed, the codec has rejected input, or an I/O error occurs.
+     * @throws IOException Thrown if the stream is closed, the codec rejects input, two consecutive source reads return zero bytes, or an I/O error occurs.
      */
     @Override
     public int read() throws IOException {
@@ -295,6 +307,7 @@ public class BaseNCodecInputStream<C extends BaseNCodec, T extends BaseNCodecInp
      * <p>
      * A nonempty read returns buffered output without reading the underlying stream again. If no output is buffered, this method may block while
      * reading enough input to produce output or reach EOF. It can return fewer than {@code len} bytes even when more input follows.
+     * Reading at least one byte from the source resets the retry limit, even when the codec needs more input before it can produce output.
      * </p>
      *
      * <p>
@@ -311,7 +324,8 @@ public class BaseNCodecInputStream<C extends BaseNCodec, T extends BaseNCodecInp
      * @param offset The starting offset in {@code array}.
      * @param len    The maximum number of bytes to read.
      * @return The number of bytes read, {@code 0} if {@code len} is zero, or {@code -1} if the end of the stream has been reached.
-     * @throws IOException               Thrown for a nonempty read if the stream is closed, the codec has rejected input, or an I/O error occurs.
+     * @throws IOException               Thrown for a nonempty read if the stream is closed, the codec has rejected input, two consecutive source reads
+     *                                   return zero bytes, or an I/O error occurs.
      * @throws NullPointerException      Thrown if {@code array} is {@code null}.
      * @throws IndexOutOfBoundsException Thrown if {@code offset} or {@code len} is negative, or if {@code len} exceeds {@code array.length - offset}.
      */
@@ -351,10 +365,15 @@ public class BaseNCodecInputStream<C extends BaseNCodec, T extends BaseNCodecInp
     /**
      * Skips up to {@code n} bytes of decoded or encoded output.
      *
+     * <p>
+     * This method follows the same retry policy as {@link #read(byte[], int, int)}. Bytes skipped before an I/O error remain consumed.
+     * </p>
+     *
      * @param n The number of bytes to skip.
      * @return The number of bytes skipped. Skipping zero bytes returns zero even after {@link #close()}.
      * @throws IllegalArgumentException Thrown if the provided skip length is negative.
-     * @throws IOException              Thrown for a positive skip if the stream is closed, the codec has rejected input, or an I/O error occurs.
+     * @throws IOException              Thrown for a positive skip if the stream is closed, the codec has rejected input, two consecutive source reads
+     *                                  return zero bytes, or an I/O error occurs.
      * @since 1.7
      */
     @Override
