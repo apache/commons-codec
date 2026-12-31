@@ -19,6 +19,7 @@ package org.apache.commons.codec.binary;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertThrowsExactly;
@@ -263,18 +264,83 @@ public class BaseNCodecOutputStreamTest extends AbstractBaseNOutputStreamTest {
         }
     }
 
-    @Test
-    void testEofFailureRejectsWrites() throws IOException {
+    @ParameterizedTest
+    @MethodSource("org.apache.commons.codec.binary.BaseNCodecInputStreamTest#decodingFailures")
+    void testDecodingFailureIsTerminal(final BaseNCodec codec, final String input, final boolean atEof) throws IOException {
+        final byte[] encoded = StringUtils.getBytesUsAscii(input);
         final TrackingOutputStream sink = new TrackingOutputStream();
-        final Base16 codec = Base16.builder().setDecodingPolicy(CodecPolicy.STRICT).get();
-        try (Base16OutputStream stream = Base16OutputStream.builder().setOutputStream(sink).setBaseNCodec(codec).setEncode(false).get()) {
-            stream.write('A');
-            assertThrows(IOException.class, stream::eof);
-            assertWritesRejected(stream);
-            stream.eof();
+        final BaseNCodecOutputStream<?, ?, ?> stream = new BaseNCodecOutputStream<>(sink, codec, false);
+        final IOException failure;
+        if (atEof) {
+            stream.write(encoded);
+            failure = assertThrows(IOException.class, stream::eof);
+        } else {
+            failure = assertThrows(IOException.class, () -> stream.write(encoded));
         }
+        assertTrue(failure.getCause() instanceof IllegalArgumentException);
+        assertWritesRejected(stream);
+        final IOException retry = assertThrows(IOException.class, stream::flush);
+        assertNotSame(failure, retry);
+        assertSame(failure.getCause(), retry.getCause());
+        assertEquals(failure.getMessage(), retry.getMessage());
+        if (!atEof) {
+            assertSame(failure.getCause(), assertThrows(IOException.class, stream::eof).getCause());
+        }
+        stream.eof();
+        assertThrows(IOException.class, stream::flush);
+        assertEquals(0, sink.closes);
+        stream.close();
+        stream.close();
         assertEquals(1, sink.closes);
+        assertEquals(0, sink.flushes);
         assertEquals(0, sink.size());
+    }
+
+    @ParameterizedTest
+    @MethodSource("org.apache.commons.codec.binary.BaseNCodecInputStreamTest#decodingFailures")
+    void testDecodingFailureWithTryWithResources(final BaseNCodec codec, final String input, final boolean atEof) throws IOException {
+        final TrackingOutputStream sink = new TrackingOutputStream();
+        final BaseNCodecOutputStream<?, ?, ?> stream = new BaseNCodecOutputStream<>(sink, codec, false);
+        // Thirty bytes form complete blocks for every incremental decoder. Base58 buffers its entire input until EOF.
+        final byte[] prefix = new byte[30];
+        final IOException failure = assertThrows(IOException.class, () -> {
+            try (OutputStream output = stream) {
+                output.write(codec.encode(prefix));
+                output.write(StringUtils.getBytesUsAscii(input));
+                assertTrue(atEof, "The write should have failed before close");
+            }
+        });
+        assertTrue(failure.getCause() instanceof IllegalArgumentException);
+        assertEquals(0, failure.getSuppressed().length);
+        stream.eof();
+        stream.close();
+        assertEquals(1, sink.closes);
+        assertEquals(0, sink.flushes);
+        assertArrayEquals(codec instanceof Base58 ? new byte[0] : prefix, sink.toByteArray());
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("org.apache.commons.codec.binary.BaseNCodecInputStreamTest#codecs")
+    void testDestinationFlushFailureCanBeRetried(final String name, final BaseNCodec codec) throws IOException {
+        final byte[] decoded = { 0, 1, 2, 3, 4, 5, 6 };
+        final byte[] encoded = codec.encode(decoded);
+        final TrackingOutputStream sink = new TrackingOutputStream();
+        // Match the cause of a decoding error to ensure that the source of the exception determines whether it is terminal.
+        final IOException failure = new IOException("Destination failure", new IllegalArgumentException());
+        sink.onFirstFlush = () -> {
+            throw failure;
+        };
+        try (BaseNCodecOutputStream<?, ?, ?> stream = new BaseNCodecOutputStream<>(sink, codec, false)) {
+            stream.write(encoded, 0, 1);
+            assertSame(failure, assertThrows(IOException.class, stream::flush));
+            stream.write(encoded, 1, encoded.length - 1);
+            stream.eof();
+            stream.flush();
+            assertArrayEquals(decoded, sink.toByteArray());
+        }
+        assertEquals(3, sink.flushes);
+        assertEquals(1, sink.closes);
+        assertArrayEquals(decoded, sink.toByteArray());
     }
 
     @ParameterizedTest(name = "{0}")
@@ -313,9 +379,14 @@ public class BaseNCodecOutputStreamTest extends AbstractBaseNOutputStreamTest {
         final TrackingOutputStream sink = new TrackingOutputStream();
         final Base64 codec = Base64.builder().setDecodingPolicy(CodecPolicy.STRICT).get();
         final Base64OutputStream stream = Base64OutputStream.builder().setOutputStream(sink).setBaseNCodec(codec).setEncode(false).get();
-        // The first block decodes to "foo" before the invalid character aborts the write. The incomplete final block then fails at EOF.
+        final IOException closeFailure = new IOException("close");
+        sink.onFirstClose = () -> {
+            throw closeFailure;
+        };
+        // The first block decodes to "foo" before the invalid character aborts the write. Closing must not retry the incomplete final block.
         assertThrows(IOException.class, () -> stream.write(StringUtils.getBytesUsAscii("Zm9vYg!")));
-        assertThrows(IOException.class, stream::close);
+        assertSame(closeFailure, assertThrows(IOException.class, stream::close));
+        stream.eof();
         assertEquals(0, sink.size());
         assertThrows(IOException.class, stream::flush);
         assertEquals(0, sink.size());

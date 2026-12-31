@@ -25,7 +25,7 @@ import java.io.OutputStream;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-import org.apache.commons.codec.binary.BaseNCodec.Context;
+import org.apache.commons.codec.binary.BaseNCodec.StreamContext;
 import org.apache.commons.codec.binary.BaseNCodecOutputStream.AbstractBuilder;
 
 /**
@@ -35,6 +35,12 @@ import org.apache.commons.codec.binary.BaseNCodecOutputStream.AbstractBuilder;
  * Call {@link #close()} after the last write to finish conversion, flush the result, and close the underlying stream. To write the result without
  * closing the underlying stream, call {@link #eof()} followed by {@link #flush()}. Nonempty writes throw {@link IOException} after {@link #eof()}
  * or {@link #close()}. Once the stream is closed, {@link #flush()} also throws {@link IOException}.
+ * </p>
+ *
+ * <p>
+ * If the decoder rejects malformed input, this stream discards pending output. Further nonempty writes and calls to {@link #flush()} throw
+ * {@link IOException}. Closing the stream still closes the underlying stream. Bytes already written to it cannot be withdrawn.
+ * If a {@link Base58OutputStream} rejects a write that exceeds its input limit, the caller can still write data within the remaining limit.
  * </p>
  *
  * <p>
@@ -104,12 +110,12 @@ public class BaseNCodecOutputStream<C extends BaseNCodec, T extends BaseNCodecOu
     private final boolean doEncode;
     private final C baseNCodec;
     private final byte[] singleByte = new byte[1];
-    private final Context context = new Context();
+    private final StreamContext context = new StreamContext();
 
     /** Ensures only one caller starts closing the stream, even if final conversion, flushing, or closing the underlying stream fails. */
     private final AtomicBoolean closed = new AtomicBoolean();
 
-    /** Tracks explicit EOF separately from codec EOF, which lenient decoding can reach at padding. */
+    /** Tracks EOF requested by the caller or by close(), separately from codec EOF, which lenient decoding can reach at padding. */
     private volatile boolean eofSignaled;
 
     /** Set just before closing the underlying stream so {@link #close()} can call an overridden {@link #flush()} after it starts rejecting writes. */
@@ -152,6 +158,11 @@ public class BaseNCodecOutputStream<C extends BaseNCodec, T extends BaseNCodecOu
      * </p>
      *
      * <p>
+     * If a write or {@link #eof()} already reported a decoding failure, this method closes the underlying stream without retrying conversion,
+     * flushing pending output, or reporting the same failure again.
+     * </p>
+     *
+     * <p>
      * This method attempts to close the underlying stream even if final conversion or flushing fails. If closing also fails, the original exception is
      * rethrown with the close failure {@link Throwable#addSuppressed(Throwable) suppressed}. If both operations throw the same exception instance,
      * this method rethrows it unchanged.
@@ -167,8 +178,13 @@ public class BaseNCodecOutputStream<C extends BaseNCodec, T extends BaseNCodecOu
         }
         final OutputStream outputStream = out;
         try {
-            eof();
-            flush();
+            if (context.hasFailed()) {
+                // Complete the stream without retrying the rejected input or reporting the failure again on a later eof() call.
+                eofSignaled = true;
+            } else {
+                eof();
+                flush();
+            }
         } catch (final Throwable failure) {
             try {
                 closeUnderlyingStream(outputStream);
@@ -196,20 +212,41 @@ public class BaseNCodecOutputStream<C extends BaseNCodec, T extends BaseNCodecOu
     }
 
     /**
+     * Processes a chunk or finishes conversion, recording any terminal decoding failure.
+     *
+     * @param array  The input array.
+     * @param offset The input offset.
+     * @param len    The number of bytes to process or {@link BaseNCodec#EOF}.
+     * @throws IOException Thrown if the codec rejects the input or a previous decoding failure prevents conversion.
+     */
+    private void code(final byte[] array, final int offset, final int len) throws IOException {
+        context.checkFailure();
+        try {
+            BaseNCodec.code(doEncode, baseNCodec, array, offset, len, context);
+        } catch (final IOException e) {
+            // Before EOF, Base58 only rejects oversized writes and leaves the previously accepted input intact.
+            if (!doEncode && (len == EOF || !(baseNCodec instanceof Base58))) {
+                context.fail(e);
+            }
+            throw e;
+        }
+    }
+
+    /**
      * Signals end of input to the codec without flushing or closing the underlying stream.
      *
      * <p>
-     * Call {@link #flush()} to write any final output without closing the stream. Repeated calls to this method have no effect. Once EOF is signaled,
-     * nonempty writes throw {@link IOException}, even if final conversion failed.
+     * After successful conversion, call {@link #flush()} to write any final output without closing the stream. Repeated calls and calls after
+     * {@link #close()} have no effect, even if the first call failed. Once EOF is signaled, nonempty writes throw {@link IOException}.
      * </p>
      *
-     * @throws IOException Thrown when a problem is detected processing data.
+     * @throws IOException Thrown if final conversion fails or a previous write encountered malformed input.
      * @since 1.11
      */
     public void eof() throws IOException {
         if (!eofSignaled) {
             eofSignaled = true;
-            BaseNCodec.code(doEncode, baseNCodec, singleByte, 0, EOF, context);
+            code(singleByte, 0, EOF);
         }
     }
 
@@ -217,16 +254,17 @@ public class BaseNCodecOutputStream<C extends BaseNCodec, T extends BaseNCodecOu
      * Writes available output and flushes the underlying stream.
      *
      * <p>
-     * This method does not signal end of input. It can be called repeatedly after {@link #eof()} until the stream is closed.
+     * This method does not signal end of input. It can be called repeatedly after a successful {@link #eof()} until the stream is closed.
      * </p>
      *
-     * @throws IOException Thrown if this stream is closed or an I/O error occurs.
+     * @throws IOException Thrown if this stream is closed, decoding previously failed, or an I/O error occurs.
      */
     @Override
     public void flush() throws IOException {
         if (flushDisabled) {
             throw new IOException("Stream closed");
         }
+        context.checkFailure();
         flush(true);
     }
 
@@ -270,13 +308,13 @@ public class BaseNCodecOutputStream<C extends BaseNCodec, T extends BaseNCodecOu
      * Writes {@code len} bytes from {@code array} starting at {@code offset} to this output stream.
      *
      * <p>
-     * After {@link #eof()} or {@link #close()}, nonempty writes fail. A valid zero-length write has no effect.
+     * After a decoding failure, {@link #eof()}, or {@link #close()}, nonempty writes fail. A valid zero-length write has no effect.
      * </p>
      *
      * @param array  The source byte array.
      * @param offset The starting offset in {@code array}.
      * @param len    The number of bytes to write.
-     * @throws IOException               Thrown for a nonempty write after {@link #eof()} or {@link #close()}, or if an I/O error occurs.
+     * @throws IOException               Thrown for a nonempty write after a decoding failure, EOF, or closure, or if conversion or I/O fails.
      * @throws NullPointerException      Thrown if {@code array} is {@code null}.
      * @throws IndexOutOfBoundsException Thrown if {@code offset} or {@code len} is negative, or if {@code len} exceeds {@code array.length - offset}.
      */
@@ -290,7 +328,7 @@ public class BaseNCodecOutputStream<C extends BaseNCodec, T extends BaseNCodecOu
             if (closed.get() || eofSignaled) {
                 throw new IOException("Cannot write after EOF or close");
             }
-            BaseNCodec.code(doEncode, baseNCodec, array, offset, len, context);
+            code(array, offset, len);
             flush(false);
         }
     }
@@ -299,7 +337,7 @@ public class BaseNCodecOutputStream<C extends BaseNCodec, T extends BaseNCodecOu
      * Writes the specified {@code byte} to this output stream.
      *
      * @param i source byte.
-     * @throws IOException Thrown after {@link #eof()} or {@link #close()}, or if an I/O error occurs.
+     * @throws IOException Thrown after a decoding failure, {@link #eof()}, or {@link #close()}, or if conversion or I/O fails.
      */
     @Override
     public void write(final int i) throws IOException {

@@ -26,7 +26,7 @@ import java.io.InputStream;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-import org.apache.commons.codec.binary.BaseNCodec.Context;
+import org.apache.commons.codec.binary.BaseNCodec.StreamContext;
 
 /**
  * Decodes or encodes Base-N data read from an input stream.
@@ -34,6 +34,12 @@ import org.apache.commons.codec.binary.BaseNCodec.Context;
  * <p>
  * Read to EOF to complete conversion and validation. Reaching EOF leaves the underlying stream open. Calling {@link #close()} closes the underlying
  * stream without reading any remaining input. Subsequent nonempty reads and positive skips throw {@link IOException}, even if output was buffered.
+ * </p>
+ *
+ * <p>
+ * If the codec rejects malformed input or an input limit is exceeded, the stream discards pending output. Subsequent nonempty reads and positive
+ * skips throw {@link IOException} without reading the underlying stream again. {@link #available()} returns zero. An I/O error from the underlying
+ * stream does not by itself prevent further reads.
  * </p>
  *
  * @param <C> A BaseNCodec subclass.
@@ -105,13 +111,10 @@ public class BaseNCodecInputStream<C extends BaseNCodec, T extends BaseNCodecInp
     private final boolean doEncode;
     private final byte[] singleByte = new byte[1];
     private final byte[] buf;
-    private final Context context = new Context();
+    private final StreamContext context = new StreamContext();
 
     /** Ensures only the first caller closes the underlying stream, even if closing fails. */
     private final AtomicBoolean closed = new AtomicBoolean();
-
-    /** The input limit failure that prevents further reads from the source. */
-    private IOException inputLimitFailure;
 
     /**
      * Constructs a new instance.
@@ -145,17 +148,17 @@ public class BaseNCodecInputStream<C extends BaseNCodec, T extends BaseNCodecInp
      * Gets an indicator of whether more output may be available.
      *
      * <p>
-     * A value of one does not guarantee a nonblocking read. Buffered output remains available after the codec reaches EOF until the output is consumed
+     * A value of one does not guarantee a nonblocking read. Buffered output remains available after successful conversion at EOF until the output is consumed
      * or this stream is closed. This method does not read from or query the underlying stream.
      * </p>
      *
-     * @return {@code 0} if this stream is closed, an input limit was exceeded, or the codec reached EOF and no buffered output remains, {@code 1} otherwise.
+     * @return {@code 0} if this stream is closed, the codec rejected the input, or the codec reached EOF and no buffered output remains, {@code 1} otherwise.
      * @throws IOException Thrown if an I/O error occurs.
      * @since 1.7
      */
     @Override
     public int available() throws IOException {
-        if (closed.get() || inputLimitFailure != null) {
+        if (closed.get() || context.hasFailed()) {
             return 0;
         }
         // Report EOF only after all buffered output has been consumed.
@@ -183,22 +186,15 @@ public class BaseNCodecInputStream<C extends BaseNCodec, T extends BaseNCodecInp
     /**
      * Reads and processes the next chunk or signals EOF to the codec.
      *
-     * @throws IOException Thrown if the source read fails, the codec rejects the input, or a previous chunk exceeded the input limit.
+     * @throws IOException Thrown if the source read fails or the codec rejects the input.
      */
     private void fillBuffer() throws IOException {
-        if (inputLimitFailure != null) {
-            throw new IOException(inputLimitFailure.getMessage(), inputLimitFailure.getCause());
-        }
         final int count = in.read(buf);
         try {
             BaseNCodec.code(doEncode, baseNCodec, buf, 0, count, context);
         } catch (final IOException e) {
-            // Base58 only rejects input before EOF when its cumulative input limit is exceeded.
-            // The source has already advanced past the rejected chunk, making retries unsafe.
-            if (count > 0 && baseNCodec instanceof Base58) {
-                inputLimitFailure = e;
-                context.buffer = null;
-            }
+            // The source has already advanced and the codec may have partially processed the rejected chunk.
+            context.fail(e);
             throw e;
         }
     }
@@ -247,7 +243,7 @@ public class BaseNCodecInputStream<C extends BaseNCodec, T extends BaseNCodecInp
      * Reads one {@code byte} from this input stream.
      *
      * @return The byte as an integer in the range 0 to 255, or {@code -1} if EOF has been reached.
-     * @throws IOException Thrown if this stream is closed or an I/O error occurs.
+     * @throws IOException Thrown if this stream is closed, the codec has rejected input, or an I/O error occurs.
      */
     @Override
     public int read() throws IOException {
@@ -266,19 +262,20 @@ public class BaseNCodecInputStream<C extends BaseNCodec, T extends BaseNCodecInp
      * Reads up to {@code len} bytes into {@code array} starting at {@code offset}.
      *
      * <p>
-     * While this stream is open, buffered output remains readable after the codec reaches EOF. Once that output is drained, further nonempty reads
+     * While this stream is open, buffered output remains readable after successful conversion at EOF. Once that output is drained, further nonempty reads
      * return {@code -1} without reading the underlying stream again. After {@link #close()}, only valid zero-length reads succeed.
      * </p>
      *
      * <p>
-     * If a {@link Base58InputStream} exceeds its cumulative input limit, this and subsequent nonempty reads throw {@link IOException}.
+     * If decoding fails or a {@link Base58InputStream} exceeds its cumulative input limit, this and subsequent nonempty reads throw {@link IOException}.
+     * Bytes already copied to the destination array remain there. Valid zero-length reads still return zero.
      * </p>
      *
      * @param array  The destination byte array.
      * @param offset The starting offset in {@code array}.
      * @param len    The maximum number of bytes to read.
      * @return The number of bytes read, {@code 0} if {@code len} is zero, or {@code -1} if the end of the stream has been reached.
-     * @throws IOException               Thrown for a nonempty read after {@link #close()}, or if an I/O error occurs.
+     * @throws IOException               Thrown for a nonempty read if the stream is closed, the codec has rejected input, or an I/O error occurs.
      * @throws NullPointerException      Thrown if {@code array} is {@code null}.
      * @throws IndexOutOfBoundsException Thrown if {@code offset} or {@code len} is negative, or if {@code len} exceeds {@code array.length - offset}.
      */
@@ -294,6 +291,7 @@ public class BaseNCodecInputStream<C extends BaseNCodec, T extends BaseNCodecInp
         if (closed.get()) {
             throw new IOException("Stream closed");
         }
+        context.checkFailure();
         int readLen = 0;
         /*
          * Rationale for while-loop on (readLen == 0): ----- Base32.readResults() usually returns > 0 or EOF (-1). In the rare case where it returns 0, we just
@@ -335,7 +333,7 @@ public class BaseNCodecInputStream<C extends BaseNCodec, T extends BaseNCodecInp
      * @param n The number of bytes to skip.
      * @return The number of bytes skipped. Skipping zero bytes returns zero even after {@link #close()}.
      * @throws IllegalArgumentException Thrown if the provided skip length is negative.
-     * @throws IOException              Thrown for a positive skip after {@link #close()}, or if an I/O error occurs.
+     * @throws IOException              Thrown for a positive skip if the stream is closed, the codec has rejected input, or an I/O error occurs.
      * @since 1.7
      */
     @Override

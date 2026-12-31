@@ -35,7 +35,8 @@ import java.io.OutputStream;
  *
  * <p>
  * A write that would exceed the cumulative input limit throws {@link java.io.IOException} and rejects the entire write. Previously accepted input
- * remains buffered. The caller can write more data within the remaining limit or finish the conversion.
+ * remains buffered. The caller can write more data within the remaining limit or finish the conversion. If the decoder rejects malformed input at EOF,
+ * the stream discards the accumulated input and further nonempty writes and calls to {@link #flush()} throw {@link java.io.IOException}.
  * </p>
  *
  * <p>

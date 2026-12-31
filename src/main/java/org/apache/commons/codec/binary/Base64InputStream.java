@@ -31,7 +31,8 @@ import org.apache.commons.codec.binary.BaseNCodecInputStream.AbstracBuilder; // 
  *
  * <p>
  * Decoding is lenient by default and stops at the first padding byte. Strict decoding checks the configured alphabet, padding, line separators, and
- * trailing bits. Read to EOF to complete validation. Invalid input can cause a read or skip to throw {@link java.io.IOException}.
+ * trailing bits. Read to EOF to complete validation. If decoding fails, the current and subsequent nonempty reads and positive skips throw
+ * {@link java.io.IOException} and {@link #available()} returns zero.
  * </p>
  *
  * <p>

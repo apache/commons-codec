@@ -68,7 +68,8 @@ import org.apache.commons.codec.EncoderException;
  *
  * <p>
  * Strict validation completes only at the end of the input. When decoding streams, consume the input stream to EOF or finish the output stream with
- * {@link BaseNCodecOutputStream#eof()} or {@link BaseNCodecOutputStream#close()}. A stream can emit decoded bytes before a later validation error.
+ * {@link BaseNCodecOutputStream#eof()} or {@link BaseNCodecOutputStream#close()}. If decoding fails, the stream discards pending output and cannot
+ * resume decoding. Bytes already delivered to the caller or written to the underlying stream cannot be withdrawn.
  * </p>
  */
 public abstract class BaseNCodec implements BinaryEncoder, BinaryDecoder {
@@ -355,6 +356,44 @@ public abstract class BaseNCodec implements BinaryEncoder, BinaryDecoder {
         public String toString() {
             return String.format("%s[buffer=%s, currentLinePos=%s, eof=%s, ibitWorkArea=%s, lbitWorkArea=%s, " + "modulus=%s, pos=%s, readPos=%s]",
                     this.getClass().getSimpleName(), Arrays.toString(buffer), currentLinePos, eof, ibitWorkArea, lbitWorkArea, modulus, pos, readPos);
+        }
+    }
+
+    /** Keeps a stream's codec failure separate from recoverable errors in the underlying stream. */
+    static final class StreamContext extends Context {
+
+        /** The first codec failure that prevents further conversion. */
+        private IOException failure;
+
+        /**
+         * Reports a previous failure with a fresh exception to avoid self-suppression.
+         *
+         * @throws IOException Thrown if the codec has already rejected the input.
+         */
+        void checkFailure() throws IOException {
+            if (failure != null) {
+                throw new IOException(failure.getMessage(), failure.getCause());
+            }
+        }
+
+        /**
+         * Records a terminal failure and discards any accumulated input or pending output.
+         *
+         * @param cause The codec failure.
+         */
+        void fail(final IOException cause) {
+            failure = cause;
+            buffer = null;
+            pos = readPos = 0;
+        }
+
+        /**
+         * Tests whether further conversion is prohibited.
+         *
+         * @return Whether the codec has failed.
+         */
+        boolean hasFailed() {
+            return failure != null;
         }
     }
 

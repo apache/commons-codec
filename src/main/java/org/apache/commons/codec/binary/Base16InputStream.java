@@ -28,6 +28,7 @@ import org.apache.commons.codec.binary.BaseNCodecInputStream.AbstracBuilder; // 
  * <p>
  * This stream decodes by default. Use {@link Builder#setEncode(boolean) setEncode(true)} to enable encoding.
  * When decoding, read to the end of the stream to complete validation of the final digit.
+ * If decoding fails, subsequent nonempty reads and positive skips throw {@link java.io.IOException} and {@link #available()} returns zero.
  * </p>
  *
  * <p>

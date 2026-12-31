@@ -19,6 +19,7 @@ package org.apache.commons.codec.binary;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertThrowsExactly;
@@ -51,7 +52,7 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 
 /**
- * Tests bounds checks, EOF handling, closure, availability, and source failures shared by all Base-N input streams.
+ * Tests bounds checks, EOF handling, closure, availability, and failures shared by all Base-N input streams.
  */
 class BaseNCodecInputStreamTest {
 
@@ -233,6 +234,27 @@ class BaseNCodecInputStreamTest {
             arguments.add(Arguments.of("Base64 chunked " + policy, Base64.builder().setLineLength(8).setDecodingPolicy(policy).get()));
         }
         return arguments.stream();
+    }
+
+    /** Supplies malformed chunks and final blocks. The last argument indicates whether the decoder rejects the input only at EOF. */
+    static Stream<Arguments> decodingFailures() {
+        final Base16 base16 = Base16.builder().setDecodingPolicy(CodecPolicy.STRICT).get();
+        final Base32 base32 = Base32.builder().setDecodingPolicy(CodecPolicy.STRICT).get();
+        final Base64 base64 = Base64.builder().setDecodingPolicy(CodecPolicy.STRICT).get();
+        return Stream.of(
+                // A complete block before the invalid character leaves buffered output. Padding can also leave a pending final block.
+                Arguments.of(new Base16(), "4142!", false),
+                Arguments.of(base16, "4142!", false),
+                Arguments.of(base32, "MZXW6YTB!", false),
+                Arguments.of(base32, "MY======!", false),
+                Arguments.of(new Base45(), "BB8!", false),
+                Arguments.of(base64, "Zm9v!", false),
+                Arguments.of(base64, "Zg==!", false),
+                Arguments.of(base16, "A", true),
+                Arguments.of(base32, "MZ======", true),
+                Arguments.of(new Base45(), "0", true),
+                Arguments.of(new Base58(), "0", true),
+                Arguments.of(base64, "Zh==", true));
     }
 
     static Stream<Arguments> largeCodecs() {
@@ -536,6 +558,41 @@ class BaseNCodecInputStreamTest {
         }
     }
 
+    @ParameterizedTest
+    @MethodSource("decodingFailures")
+    void testDecodingFailureIsTerminal(final BaseNCodec codec, final String input, final boolean atEof) throws IOException {
+        // Leave another chunk in the source when the decoder can reject the first one.
+        final byte[] encoded = StringUtils.getBytesUsAscii(atEof ? input : input + "00");
+        for (final boolean skip : new boolean[] { false, true }) {
+            final EofTrackingInputStream source = new EofTrackingInputStream(encoded, input.length(), atEof);
+            try (InputStream stream = newStream(source, codec, false)) {
+                final IOException failure = skip ? assertThrows(IOException.class, () -> stream.skip(1)) : assertThrows(IOException.class, stream::read);
+                assertTrue(failure.getCause() instanceof IllegalArgumentException);
+                assertEquals(atEof ? 1 : 0, source.eofReturns);
+                assertEquals(input.length(), source.position);
+                final int calls = source.readCalls;
+                assertAvailable(0, stream, source);
+                final byte[] buffer = { 1, 2, 3 };
+                final IOException retry = assertThrows(IOException.class, () -> stream.read(buffer, 1, 1));
+                assertNotSame(failure, retry);
+                assertSame(failure.getCause(), retry.getCause());
+                assertEquals(failure.getMessage(), retry.getMessage());
+                assertThrows(IOException.class, stream::read);
+                assertThrows(IOException.class, () -> stream.read(buffer));
+                assertThrows(IOException.class, () -> stream.skip(1));
+                assertEquals(0, stream.read(buffer, buffer.length, 0));
+                assertEquals(0, stream.skip(0));
+                assertThrows(NullPointerException.class, () -> stream.read(null, 0, 0));
+                assertThrows(IndexOutOfBoundsException.class, () -> stream.read(buffer, 1, Integer.MAX_VALUE));
+                assertThrows(IllegalArgumentException.class, () -> stream.skip(-1));
+                assertArrayEquals(new byte[] { 1, 2, 3 }, buffer);
+                assertEquals(calls, source.readCalls);
+                assertAvailable(0, stream, source);
+            }
+            assertEquals(1, source.closeCalls);
+        }
+    }
+
     @ParameterizedTest(name = "{0}")
     @MethodSource("codecs")
     void testInputStreamSourceFailureCanBeRetried(final String name, final BaseNCodec codec) throws IOException {
@@ -785,6 +842,10 @@ class BaseNCodecInputStreamTest {
                 try (InputStream stream = newStream(source, codec, false)) {
                     final IOException failure = assertThrows(IOException.class, () -> readAll(stream, readSize), input);
                     assertTrue(failure.getCause() instanceof IllegalArgumentException, "The codec must reject the input, not reread physical EOF");
+                    final int calls = source.readCalls;
+                    assertAvailable(0, stream, source);
+                    assertSame(failure.getCause(), assertThrows(IOException.class, stream::read).getCause());
+                    assertEquals(calls, source.readCalls);
                 }
             }
         }

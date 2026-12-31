@@ -36,9 +36,9 @@ import java.io.InputStream;
  * </p>
  *
  * <p>
- * If a chunk would bring the total input above the limit, the stream throws {@link IOException} and discards the accumulated input. The underlying stream has
- * already supplied the rejected chunk. Subsequent nonempty reads and positive skips throw {@link IOException} without reading the underlying stream
- * again. {@link #available()} returns zero. Zero-length reads and {@code skip(0)} still return zero.
+ * If a chunk would bring the total input above the limit or decoding fails at EOF, the stream throws {@link IOException} and discards the accumulated
+ * input. Subsequent nonempty reads and positive skips throw {@link IOException} without reading the underlying stream again. {@link #available()}
+ * returns zero. Zero-length reads and {@code skip(0)} still return zero.
  * </p>
  *
  * <p>

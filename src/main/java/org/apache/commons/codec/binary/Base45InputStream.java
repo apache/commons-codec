@@ -24,6 +24,7 @@ import java.io.InputStream;
  *
  * <p>
  * This stream decodes by default. Use {@link Builder#setEncode(boolean) setEncode(true)} to enable encoding. Read to EOF to process the final block.
+ * If decoding fails, subsequent nonempty reads and positive skips throw {@link java.io.IOException} and {@link #available()} returns zero.
  * </p>
  *
  * <p>
