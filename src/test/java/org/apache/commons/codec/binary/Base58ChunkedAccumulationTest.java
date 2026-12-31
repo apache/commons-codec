@@ -19,6 +19,8 @@ package org.apache.commons.codec.binary;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -35,10 +37,31 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /**
- * Tests that Base58 chunk-by-chunk accumulation (the streaming path used by {@link Base58InputStream} and {@link Base58OutputStream}) produces the same
- * results as one-shot coding, guarding the amortized-growth accumulation logic.
+ * Tests that chunked Base58 encoding and decoding match one-shot conversion as the accumulation buffer grows.
+ * Also tests input limits and failures at EOF in {@link Base58InputStream} and {@link Base58OutputStream}.
  */
 class Base58ChunkedAccumulationTest {
+
+    /**
+     * Exercises the encoder's significant-bit limit at EOF without allocating 256 MiB of input.
+     */
+    private static final class OverflowingBase58 extends Base58 {
+
+        /**
+         * The context at EOF, used to check that the stream releases the buffer after a failure.
+         */
+        private Context eofContext;
+
+        @Override
+        void encode(final byte[] array, final int offset, final int length, final Context context) {
+            super.encode(array, offset, length, context);
+            if (length == EOF) {
+                eofContext = context;
+                // Trigger the real size check with output still pending.
+                getEncodeGroupCapacity(Integer.MAX_VALUE / Byte.SIZE + 1, (byte) 0x80);
+            }
+        }
+    }
 
     private static byte[] drain(final Base58 codec, final BaseNCodec.Context context) {
         final byte[] out = new byte[context.pos];
@@ -183,6 +206,28 @@ class Base58ChunkedAccumulationTest {
     }
 
     @ParameterizedTest
+    @ValueSource(booleans = { false, true })
+    void testInputStreamEncodingOverflowIsTerminal(final boolean skip) throws IOException {
+        final byte[] data = { 1, 2, 3 };
+        final OverflowingBase58 codec = new OverflowingBase58();
+        try (Base58InputStream stream = Base58InputStream.builder().setBaseNCodec(codec).setEncode(true).setByteArray(data).get()) {
+            final IOException failure = skip ? assertThrows(IOException.class, () -> stream.skip(1)) : assertThrows(IOException.class, stream::read);
+            assertTrue(failure.getCause() instanceof ArithmeticException);
+            assertEquals(failure.getCause().getMessage(), failure.getMessage());
+            assertNull(codec.eofContext.buffer);
+            assertEquals(0, stream.available());
+            final IOException retry = assertThrows(IOException.class, () -> stream.read(data));
+            assertNotSame(failure, retry);
+            assertSame(failure.getCause(), retry.getCause());
+            assertSame(failure.getCause(), assertThrows(IOException.class, stream::read).getCause());
+            assertSame(failure.getCause(), assertThrows(IOException.class, () -> stream.skip(1)).getCause());
+            assertEquals(0, stream.read(data, 0, 0));
+            assertEquals(0, stream.skip(0));
+            assertArrayEquals(new byte[] { 1, 2, 3 }, data);
+        }
+    }
+
+    @ParameterizedTest
     @CsvSource({ "false, 3, 1", "true, 3, 1", "false, 4, 0", "true, 4, 0", "false, 5, 2", "true, 5, 2" })
     void testInputStreamLimitFailureIsTerminal(final boolean encode, final int chunkSize, final int remaining) throws IOException {
         // A retry used to convert "2225" (middle chunk rejected), "2223" (last chunk rejected), or "45" (first chunk rejected).
@@ -254,5 +299,45 @@ class Base58ChunkedAccumulationTest {
             assertEquals(0, sink.size());
         }
         assertArrayEquals(encode ? codec.encode(data) : codec.decode(data), sink.toByteArray());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = { false, true })
+    void testOutputStreamEncodingOverflowIsTerminal(final boolean explicitEof) throws IOException {
+        final IOException closeFailure = new IOException("Close failed");
+        final ByteArrayOutputStream sink = new ByteArrayOutputStream() {
+            @Override
+            public void close() throws IOException {
+                throw closeFailure;
+            }
+
+            @Override
+            public void flush() {
+                throw new AssertionError("A failed conversion must not flush the destination");
+            }
+        };
+        final OverflowingBase58 codec = new OverflowingBase58();
+        final Base58OutputStream stream = Base58OutputStream.builder().setBaseNCodec(codec).setOutputStream(sink).get();
+        stream.write(new byte[] { 1, 2, 3 });
+        final IOException failure = explicitEof ? assertThrows(IOException.class, stream::eof) : assertThrows(IOException.class, stream::close);
+        assertTrue(failure.getCause() instanceof ArithmeticException);
+        assertEquals(failure.getCause().getMessage(), failure.getMessage());
+        assertNull(codec.eofContext.buffer);
+        if (explicitEof) {
+            stream.eof();
+            stream.write(new byte[0]);
+            assertThrows(IOException.class, () -> stream.write(1));
+            final IOException retry = assertThrows(IOException.class, stream::flush);
+            assertNotSame(failure, retry);
+            assertSame(failure.getCause(), retry.getCause());
+            assertSame(closeFailure, assertThrows(IOException.class, stream::close));
+        } else {
+            assertArrayEquals(new Throwable[] { closeFailure }, failure.getSuppressed());
+        }
+        stream.eof();
+        stream.close();
+        assertThrows(IOException.class, () -> stream.write(1));
+        assertThrows(IOException.class, stream::flush);
+        assertEquals(0, sink.size());
     }
 }

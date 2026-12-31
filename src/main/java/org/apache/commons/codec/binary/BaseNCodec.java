@@ -514,7 +514,7 @@ public abstract class BaseNCodec implements BinaryEncoder, BinaryDecoder {
      * @param offset     The zero-based index of the first input byte to process.
      * @param len        The number of input bytes to process, or {@link #EOF} to finish the operation and process any buffered input.
      * @param context    The stream's mutable codec state and buffer; reuse it for successive calls on the same stream, including the final EOF call.
-     * @throws IOException Thrown if the codec rejects the input with an {@link IllegalArgumentException}.
+     * @throws IOException Thrown if the codec rejects the input with an {@link IllegalArgumentException} or {@link ArithmeticException}.
      */
     static void code(final boolean doEncode, final BaseNCodec baseNCodec, final byte[] buf, final int offset, final int len, final Context context)
             throws IOException {
@@ -524,7 +524,7 @@ public abstract class BaseNCodec implements BinaryEncoder, BinaryDecoder {
             } else {
                 baseNCodec.decode(buf, offset, len, context);
             }
-        } catch (final IllegalArgumentException e) {
+        } catch (final IllegalArgumentException | ArithmeticException e) {
             throw new IOException(e.getMessage(), e);
         }
     }

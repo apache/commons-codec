@@ -43,9 +43,10 @@ import org.apache.commons.codec.binary.BaseNCodecOutputStream.AbstractBuilder;
  * </p>
  *
  * <p>
- * If decoding fails or a write to the underlying stream fails, this stream discards pending output. Further nonempty writes and calls to
- * {@link #flush()} throw {@link IOException}. Closing the stream still closes the underlying stream. Bytes already written to it cannot be withdrawn.
- * If a {@link Base58OutputStream} rejects a write that exceeds its input limit, the caller can still write data within the remaining limit.
+ * This stream discards pending output after a decoding error, a conversion error at EOF, or a failed write to the underlying stream.
+ * Further nonempty writes and calls to {@link #flush()} throw {@link IOException}. Closing this stream still closes the underlying stream.
+ * Bytes already written to it cannot be withdrawn.
+ * If a {@link Base58OutputStream} rejects a write that exceeds its input byte limit, the caller can still write data within the remaining limit.
  * </p>
  *
  * <p>
@@ -169,8 +170,8 @@ public class BaseNCodecOutputStream<C extends BaseNCodec, T extends BaseNCodecOu
      * </p>
      *
      * <p>
-     * If this stream already reported a decoding failure or a failed write to the underlying stream, this method closes the underlying stream
-     * without retrying conversion, flushing pending output, or reporting the same failure again. A distinct close failure is still reported.
+     * After a terminal conversion or destination write failure, this method closes the underlying stream without retrying conversion, flushing pending
+     * output, or reporting the same failure again. A distinct close failure is still reported.
      * </p>
      *
      * <p>
@@ -230,7 +231,7 @@ public class BaseNCodecOutputStream<C extends BaseNCodec, T extends BaseNCodecOu
     }
 
     /**
-     * Processes a chunk or finishes conversion, recording any terminal decoding failure.
+     * Processes a chunk or finishes conversion, recording any terminal conversion failure.
      *
      * @param array  The input array.
      * @param offset The input offset.
@@ -242,8 +243,8 @@ public class BaseNCodecOutputStream<C extends BaseNCodec, T extends BaseNCodecOu
         try {
             BaseNCodec.code(doEncode, baseNCodec, array, offset, len, context);
         } catch (final IOException e) {
-            // Before EOF, Base58 only rejects oversized writes and leaves the previously accepted input intact.
-            if (!doEncode && (len == EOF || !(baseNCodec instanceof Base58))) {
+            // Final conversion failures are terminal. Before EOF, Base58 rejects oversized writes without changing the accumulated input.
+            if (len == EOF || !doEncode && !(baseNCodec instanceof Base58)) {
                 context.fail(e);
             }
             throw e;
@@ -256,6 +257,7 @@ public class BaseNCodecOutputStream<C extends BaseNCodec, T extends BaseNCodecOu
      * <p>
      * After successful conversion, call {@link #flush()} to write any final output without closing the stream. Repeated calls and calls after
      * {@link #close()} have no effect, even if the first call failed. Once EOF is signaled, nonempty writes throw {@link IOException}.
+     * If final conversion fails, this stream discards buffered data and subsequent calls to {@link #flush()} throw {@link IOException}.
      * </p>
      *
      * @throws IOException Thrown if final conversion fails or a previous decoding or destination write failure prevents conversion.
@@ -277,7 +279,7 @@ public class BaseNCodecOutputStream<C extends BaseNCodec, T extends BaseNCodecOu
      * without writing the same output again.
      * </p>
      *
-     * @throws IOException Thrown if this stream is closed, decoding or a destination write previously failed, or an I/O error occurs.
+     * @throws IOException Thrown if this stream is closed, a previous failure prevents flushing, or an I/O error occurs.
      */
     @Override
     public void flush() throws IOException {

@@ -34,12 +34,17 @@ import java.io.OutputStream;
  * </p>
  *
  * <p>
- * A write that would exceed the cumulative input limit throws {@link java.io.IOException} and rejects the entire write. Previously accepted input
+ * A write that would exceed the cumulative input byte limit throws {@link java.io.IOException} and rejects the entire write. Previously accepted input
  * remains buffered. The caller can write more data within the remaining limit or finish the conversion.
  * </p>
  *
  * <p>
- * If decoding fails at EOF or writing the result to the underlying stream fails, this stream discards the buffered data. Further nonempty writes and
+ * When encoding, the unsigned input value must fit in {@link Integer#MAX_VALUE} bits. If it exceeds this limit, the call to {@link #eof()} or
+ * {@link #close()} that finishes conversion throws {@link java.io.IOException} with an {@link ArithmeticException} as its cause.
+ * </p>
+ *
+ * <p>
+ * If conversion fails at EOF or writing the result to the underlying stream fails, this stream discards the buffered data. Further nonempty writes and
  * calls to {@link #flush()} throw {@link java.io.IOException}. If only the underlying stream's {@code flush()} fails, you can retry {@link #flush()}
  * while this stream is open.
  * </p>

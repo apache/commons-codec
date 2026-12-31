@@ -36,7 +36,12 @@ import java.io.InputStream;
  * </p>
  *
  * <p>
- * If a chunk would bring the total input above the limit or decoding fails at EOF, the stream throws {@link IOException} and discards the accumulated
+ * When encoding, the unsigned input value must fit in {@link Integer#MAX_VALUE} bits. If it exceeds this limit, the read or skip that reaches EOF throws
+ * {@link IOException} with an {@link ArithmeticException} as its cause.
+ * </p>
+ *
+ * <p>
+ * If a chunk would exceed the cumulative byte limit or conversion fails at EOF, the stream throws {@link IOException} and discards the accumulated
  * input. Subsequent nonempty reads and positive skips throw {@link IOException} without reading the underlying stream again. {@link #available()}
  * returns zero. Zero-length reads and {@code skip(0)} still return zero.
  * </p>

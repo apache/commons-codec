@@ -43,9 +43,9 @@ import org.apache.commons.codec.binary.BaseNCodec.StreamContext;
  * </p>
  *
  * <p>
- * If the codec rejects malformed input or an input limit is exceeded, the stream discards pending output. Subsequent nonempty reads and positive
- * skips throw {@link IOException} without reading the underlying stream again. {@link #available()} returns zero. An I/O error from the underlying
- * stream does not by itself prevent further reads.
+ * If the codec rejects the input, including during final conversion at EOF, this stream throws {@link IOException} and discards buffered data.
+ * Subsequent nonempty reads and positive skips throw {@link IOException} without reading the underlying stream again. {@link #available()} returns
+ * zero. An I/O error from the underlying stream does not by itself prevent further reads.
  * </p>
  *
  * @param <C> A BaseNCodec subclass.
@@ -282,8 +282,8 @@ public class BaseNCodecInputStream<C extends BaseNCodec, T extends BaseNCodecInp
      * </p>
      *
      * <p>
-     * If decoding fails or a {@link Base58InputStream} exceeds its cumulative input limit, this and subsequent nonempty reads throw {@link IOException}.
-     * Earlier reads may already have returned data. Valid zero-length reads still return zero.
+     * If the codec rejects the input, this and subsequent nonempty reads throw {@link IOException}. This includes decoding errors and input that exceeds
+     * the byte or bit limits of {@link Base58InputStream}. Earlier reads may already have returned data. Valid zero-length reads still return zero.
      * </p>
      *
      * @param array  The destination byte array.
