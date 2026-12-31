@@ -24,7 +24,7 @@ import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.Objects;
-import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.apache.commons.codec.binary.BaseNCodec.StreamContext;
 
@@ -38,8 +38,9 @@ import org.apache.commons.codec.binary.BaseNCodec.StreamContext;
  * </p>
  *
  * <p>
- * Read to EOF to complete conversion and validation. Reaching EOF leaves the underlying stream open. Calling {@link #close()} closes the underlying
- * stream without reading any remaining input. Subsequent nonempty reads and positive skips throw {@link IOException}, even if output was buffered.
+ * Read to EOF to complete conversion and validation. This stream reuses its codec buffer until conversion ends and all output has been read or skipped,
+ * then releases it without closing the underlying stream. Calling {@link #close()} discards any unread output and closes the underlying stream without
+ * reading any remaining input. Subsequent nonempty reads and positive skips throw {@link IOException}.
  * </p>
  *
  * <p>
@@ -117,10 +118,12 @@ public class BaseNCodecInputStream<C extends BaseNCodec, T extends BaseNCodecInp
     private final boolean doEncode;
     private final byte[] singleByte = new byte[1];
     private final byte[] buf;
-    private final StreamContext context = new StreamContext();
 
-    /** Ensures only the first caller closes the underlying stream, even if closing fails. */
-    private final AtomicBoolean closed = new AtomicBoolean();
+    /**
+     * The active codec state, or null once closed. Detaching it atomically lets only one caller close the source and leaves an in-progress
+     * conversion's buffer intact.
+     */
+    private final AtomicReference<StreamContext> context = new AtomicReference<>(new StreamContext());
 
     /**
      * Constructs a new instance.
@@ -169,18 +172,20 @@ public class BaseNCodecInputStream<C extends BaseNCodec, T extends BaseNCodecInp
      */
     @Override
     public int available() throws IOException {
-        if (closed.get() || context.hasFailed()) {
+        final StreamContext current = context.get();
+        if (current == null || current.hasFailed()) {
             return 0;
         }
-        return baseNCodec.available(context);
+        return baseNCodec.available(current);
     }
 
     /**
-     * Closes this stream and the underlying stream without reading or validating the remaining input.
+     * Releases this stream's reference to the codec buffer and closes the underlying stream without reading or validating the remaining input.
      *
      * <p>
-     * Subsequent calls have no effect, even if the first call failed. Once closed, nonempty reads and positive skips throw {@link IOException} and
-     * {@link #available()} returns zero. Valid zero-length reads and {@code skip(0)} still return zero.
+     * Closing does not clear a buffer in use by an active conversion. Subsequent nonempty reads and positive skips throw {@link IOException} and
+     * {@link #available()} returns zero, even if closing the underlying stream fails. Valid zero-length reads and {@code skip(0)} still return zero.
+     * Repeated calls to {@code close()} have no effect.
      * </p>
      *
      * @throws IOException Thrown if closing the underlying stream fails.
@@ -188,7 +193,7 @@ public class BaseNCodecInputStream<C extends BaseNCodec, T extends BaseNCodecInp
      */
     @Override
     public void close() throws IOException {
-        if (closed.compareAndSet(false, true)) {
+        if (context.getAndSet(null) != null) {
             super.close();
         }
     }
@@ -196,17 +201,33 @@ public class BaseNCodecInputStream<C extends BaseNCodec, T extends BaseNCodecInp
     /**
      * Reads and processes the next chunk or signals EOF to the codec.
      *
-     * @throws IOException Thrown if the source read fails or the codec rejects the input.
+     * @throws IOException Thrown if the source read fails, this stream is closed during the read, or the codec rejects the input.
      */
     private void fillBuffer() throws IOException {
         final int count = in.read(buf);
+        // The source may have closed this stream during the read.
+        final StreamContext current = getOpenContext();
         try {
-            BaseNCodec.code(doEncode, baseNCodec, buf, 0, count, context);
+            BaseNCodec.code(doEncode, baseNCodec, buf, 0, count, current);
         } catch (final IOException e) {
             // The source has already advanced and the codec may have partially processed the rejected chunk.
-            context.fail(e);
+            current.fail(e);
             throw e;
         }
+    }
+
+    /**
+     * Gets the active codec state.
+     *
+     * @return The codec state for the current operation.
+     * @throws IOException Thrown if the stream is closed.
+     */
+    private StreamContext getOpenContext() throws IOException {
+        final StreamContext current = context.get();
+        if (current == null) {
+            throw new IOException("Stream closed");
+        }
+        return current;
     }
 
     /**
@@ -303,15 +324,17 @@ public class BaseNCodecInputStream<C extends BaseNCodec, T extends BaseNCodecInp
         if (len == 0) {
             return 0;
         }
-        if (closed.get()) {
-            throw new IOException("Stream closed");
-        }
-        context.checkFailure();
-        // A partial block or ignored input can produce no output (CODEC-101). Once output is ready, another source read could block.
-        while (!context.eof && !baseNCodec.hasData(context)) {
+        while (true) {
+            final StreamContext current = getOpenContext();
+            current.checkFailure();
+            // A partial block or ignored input can produce no output (CODEC-101). Once output is ready, another source read could block.
+            if (current.eof || baseNCodec.hasData(current)) {
+                final int count = baseNCodec.readResults(array, offset, len, current);
+                current.releaseBufferIfFinished();
+                return count;
+            }
             fillBuffer();
         }
-        return baseNCodec.readResults(array, offset, len, context);
     }
 
     /**

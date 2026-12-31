@@ -17,10 +17,13 @@
 
 package org.apache.commons.codec.binary;
 
+import static org.apache.commons.codec.binary.BaseNCodecInputStreamTest.getCodecBuffer;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertThrowsExactly;
@@ -137,6 +140,31 @@ public class BaseNCodecOutputStreamTest extends AbstractBaseNOutputStreamTest {
     @Override
     OutputStream newOutputStream() {
         return new BaseNCodecOutputStream<>(new ByteArrayOutputStream(), new NoOpBaseNCodec(), true);
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("org.apache.commons.codec.binary.BaseNCodecInputStreamTest#codecs")
+    void testBufferReleasedAfterFinalWrite(final String name, final BaseNCodec codec) throws IOException {
+        for (final int length : new int[] { 7, 30 }) {
+            final byte[] decoded = new byte[length];
+            final byte[] encoded = codec.encode(decoded);
+            for (final boolean encode : new boolean[] { false, true }) {
+                final byte[] expected = encode ? encoded : decoded;
+                final TrackingOutputStream sink = new TrackingOutputStream();
+                try (BaseNCodecOutputStream<?, ?, ?> stream = new BaseNCodecOutputStream<>(sink, codec, encode)) {
+                    stream.write(encode ? decoded : encoded);
+                    stream.eof();
+                    if (sink.size() == expected.length) {
+                        assertNull(getCodecBuffer(stream), "EOF without pending output must release the buffer immediately");
+                    } else {
+                        assertNotNull(getCodecBuffer(stream), "Pending output must survive EOF until flushed");
+                    }
+                    stream.flush();
+                    assertNull(getCodecBuffer(stream));
+                    assertArrayEquals(expected, sink.toByteArray());
+                }
+            }
+        }
     }
 
     @Test
@@ -283,10 +311,28 @@ public class BaseNCodecOutputStreamTest extends AbstractBaseNOutputStreamTest {
             final OutputStream stream = new BaseNCodecOutputStream<>(sink, codec, encode);
             stream.write(encode ? decoded : encoded);
             stream.close();
+            assertNull(getCodecBuffer(stream));
             assertWritesRejected(stream);
             stream.close();
             assertClosedOnce(stream, sink, encode ? encoded : decoded);
         }
+    }
+
+    @Test
+    void testCloseReleasesPendingOutputWhenFlushFails() throws IOException {
+        final TrackingOutputStream sink = new TrackingOutputStream();
+        final IOException failure = new IOException("Flush failed before writing");
+        final Base58OutputStream stream = new Base58OutputStream(sink) {
+            @Override
+            public void flush() throws IOException {
+                throw failure;
+            }
+        };
+        stream.write(1);
+        assertSame(failure, assertThrows(IOException.class, stream::close));
+        assertNull(getCodecBuffer(stream));
+        assertEquals(0, sink.size());
+        assertEquals(1, sink.closes);
     }
 
     @ParameterizedTest(name = "{0}")
@@ -397,6 +443,7 @@ public class BaseNCodecOutputStreamTest extends AbstractBaseNOutputStreamTest {
                 stream.write(encode ? decoded : encoded);
                 stream.eof();
                 assertSame(failure, assertThrows(IOException.class, stream::flush));
+                assertNull(getCodecBuffer(stream));
                 assertArrayEquals(encode ? encoded : decoded, sink.toByteArray());
                 stream.flush();
             }
@@ -608,6 +655,7 @@ public class BaseNCodecOutputStreamTest extends AbstractBaseNOutputStreamTest {
             for (final byte value : encoded) {
                 stream.write(value);
             }
+            assertNull(getCodecBuffer(stream), "Lenient padding ends conversion before explicit EOF");
             stream.write(encoded);
             stream.eof();
             assertWritesRejected(stream);

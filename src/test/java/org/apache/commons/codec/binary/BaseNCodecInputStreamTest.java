@@ -18,9 +18,12 @@
 package org.apache.commons.codec.binary;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertThrowsExactly;
@@ -29,6 +32,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.BufferedReader;
 import java.io.ByteArrayOutputStream;
+import java.io.Closeable;
 import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -47,13 +51,16 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
 
 import org.apache.commons.codec.CodecPolicy;
 import org.apache.commons.io.function.IORunnable;
+import org.apache.commons.lang3.reflect.FieldUtils;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * Tests bounds checks, EOF handling, closure, availability, and failures shared by all Base-N input streams.
@@ -84,6 +91,8 @@ class BaseNCodecInputStreamTest {
         private IOException closeFailure;
 
         private IORunnable onFirstClose = IORunnable.noop();
+
+        private IORunnable onFirstRead = IORunnable.noop();
 
         EofTrackingInputStream(final byte[] data, final int chunkSize, final boolean allowEof) {
             this.data = data;
@@ -117,7 +126,9 @@ class BaseNCodecInputStreamTest {
             if (length == 0) {
                 return 0;
             }
-            readCalls++;
+            if (++readCalls == 1) {
+                onFirstRead.run();
+            }
             if (position == data.length) {
                 if (allowEof && eofReturns == 0) {
                     eofReturns++;
@@ -276,6 +287,18 @@ class BaseNCodecInputStreamTest {
                 Arguments.of(base64, "Zh==", true));
     }
 
+    /**
+     * Gets the codec buffer directly so tests can check reuse and release without relying on garbage collection.
+     *
+     * @param stream The Base-N input or output stream.
+     * @return The current codec buffer, or null if none is retained.
+     */
+    static byte[] getCodecBuffer(final Closeable stream) {
+        final Object field = assertDoesNotThrow(() -> FieldUtils.readField(stream, "context", true));
+        final BaseNCodec.Context context = (BaseNCodec.Context) (field instanceof AtomicReference<?> ? ((AtomicReference<?>) field).get() : field);
+        return context != null ? context.buffer : null;
+    }
+
     /** Supplies codecs that can produce output before the source reaches EOF. */
     static Stream<Arguments> incrementalCodecs() {
         return codecs().filter(arguments -> !(arguments.get()[1] instanceof Base58));
@@ -431,6 +454,7 @@ class BaseNCodecInputStreamTest {
                 }
                 assertAvailable(decoded.length - i - 1, stream, source);
             }
+            assertNull(getCodecBuffer(stream), "Consuming the last byte after padding must release the buffer without another read");
             assertFinished(stream, source);
             assertEquals(encoded.length, source.position);
             assertEquals(0, source.eofReturns);
@@ -500,6 +524,54 @@ class BaseNCodecInputStreamTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("codecs")
+    void testBufferReleasedAfterEof(final String name, final BaseNCodec codec) throws IOException {
+        for (final int length : new int[] { 7, 30 }) {
+            final byte[] decoded = payload(length);
+            final byte[] encoded = codec.encode(decoded);
+            for (final boolean encode : new boolean[] { false, true }) {
+                final byte[] expected = encode ? encoded : decoded;
+                final EofTrackingInputStream source = new EofTrackingInputStream(encode ? decoded : encoded, 8192, true);
+                try (InputStream stream = newStream(source, codec, encode)) {
+                    assertEquals(expected[0] & 0xff, stream.read());
+                    assertNotNull(getCodecBuffer(stream));
+                    assertEquals(expected.length - 1, stream.skip(expected.length - 1));
+                    if (source.eofReturns > 0) {
+                        assertNull(getCodecBuffer(stream), "Skipping the last byte of final output must release the buffer");
+                    }
+                    assertEquals(-1, stream.read());
+                    assertNull(getCodecBuffer(stream));
+                }
+            }
+        }
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("incrementalCodecs")
+    void testBufferReusedBeforeEof(final String name, final BaseNCodec codec) throws IOException {
+        // Each half ends on a complete block and line.
+        final byte[] decoded = payload(60);
+        final byte[] encoded = codec.encode(decoded);
+        for (final boolean encode : new boolean[] { false, true }) {
+            final byte[] input = encode ? decoded : encoded;
+            final byte[] expected = encode ? encoded : decoded;
+            final EofTrackingInputStream source = new EofTrackingInputStream(input, input.length / 2, true);
+            try (InputStream stream = newStream(source, codec, encode)) {
+                final byte[] actual = new byte[expected.length];
+                final int half = expected.length / 2;
+                assertEquals(half, stream.read(actual));
+                final byte[] buffer = getCodecBuffer(stream);
+                assertNotNull(buffer);
+                assertEquals(half, stream.read(actual, half, half));
+                assertSame(buffer, getCodecBuffer(stream));
+                assertArrayEquals(expected, actual);
+                assertEquals(-1, stream.read());
+                assertNull(getCodecBuffer(stream));
+            }
+        }
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("codecs")
     void testCloseAfterEof(final String name, final BaseNCodec codec) throws IOException {
         for (final boolean encode : new boolean[] { false, true }) {
             final EofTrackingInputStream source = new EofTrackingInputStream(new byte[0], 1, true);
@@ -536,8 +608,49 @@ class BaseNCodecInputStreamTest {
             assertTrue(stream.available() > 0, "Expected buffered output before close");
             final int calls = source.readCalls;
             stream.close();
+            assertNull(getCodecBuffer(stream));
             assertClosed(stream, source);
             assertEquals(calls, source.readCalls, "Closing must not drain the source");
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = { 1, 3 })
+    void testCloseDuringConversionPreservesActiveBuffer(final int length) throws IOException {
+        final AtomicReference<InputStream> owner = new AtomicReference<>();
+        final Base64 codec = new Base64() {
+            @Override
+            protected byte[] ensureBufferSize(final int size, final Context context) {
+                final byte[] buffer = super.ensureBufferSize(size, context);
+                // Close after allocation but before the encoder writes into the buffer.
+                assertDoesNotThrow(owner.get()::close);
+                assertSame(buffer, context.buffer);
+                return buffer;
+            }
+        };
+        // A partial block would require another source read. A complete block would already have output to copy.
+        final EofTrackingInputStream source = new EofTrackingInputStream(payload(length), length, true);
+        final InputStream stream = newStream(source, codec, true);
+        owner.set(stream);
+        assertThrows(IOException.class, stream::read);
+        assertEquals(1, source.readCalls);
+        assertNull(getCodecBuffer(stream));
+        assertClosed(stream, source);
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("codecs")
+    void testCloseDuringSourceReadDoesNotRefillBuffer(final String name, final BaseNCodec codec) throws IOException {
+        final byte[] decoded = payload(7);
+        final byte[] encoded = codec.encode(decoded);
+        for (final boolean encode : new boolean[] { false, true }) {
+            final EofTrackingInputStream source = new EofTrackingInputStream(encode ? decoded : encoded, 8192, true);
+            final InputStream stream = newStream(source, codec, encode);
+            source.onFirstRead = stream::close;
+            assertThrows(IOException.class, stream::read);
+            assertEquals(1, source.readCalls);
+            assertNull(getCodecBuffer(stream));
+            assertClosed(stream, source);
         }
     }
 
@@ -552,6 +665,7 @@ class BaseNCodecInputStreamTest {
             final InputStream stream = newStream(source, codec, encode);
             assertEquals((encode ? encoded : decoded)[0] & 0xff, stream.read());
             assertSame(source.closeFailure, assertThrows(IOException.class, stream::close));
+            assertNull(getCodecBuffer(stream));
             assertClosed(stream, source);
         }
     }

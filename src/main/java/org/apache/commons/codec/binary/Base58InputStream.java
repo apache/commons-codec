@@ -47,13 +47,14 @@ import java.io.InputStream;
  * </p>
  *
  * <p>
- * The complete input is retained until EOF. Memory usage is proportional to the accumulated input and conversion output. Configure both input limits
- * appropriately for larger trusted values because encoded output can exceed the decode limit.
+ * This stream accumulates the complete input until EOF and releases the codec buffer when all output has been read or skipped, or the stream is closed.
+ * Memory usage is proportional to the accumulated input and conversion output. Configure both input limits appropriately for larger trusted values
+ * because encoded output can exceed the decode limit.
  * </p>
  *
  * <p>
- * Calling {@link #close()} closes the underlying stream without reading any remaining input. Subsequent nonempty reads and positive skips throw
- * {@link IOException}, even if conversion has already finished and output remains buffered.
+ * Calling {@link #close()} discards unread output and closes the underlying stream without reading any remaining input. Subsequent nonempty reads
+ * and positive skips throw {@link IOException}.
  * </p>
  *
  * @since 1.22.0

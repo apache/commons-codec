@@ -317,7 +317,7 @@ public abstract class BaseNCodec implements BinaryEncoder, BinaryDecoder {
         int readPos;
 
         /**
-         * Boolean flag to indicate the EOF has been reached. Once EOF has been reached, this object becomes useless, and must be thrown away.
+         * Whether conversion has reached EOF. Buffered output can still be read or written to the destination after EOF.
          */
         boolean eof;
 
@@ -360,7 +360,7 @@ public abstract class BaseNCodec implements BinaryEncoder, BinaryDecoder {
     }
 
     /**
-     * Tracks terminal codec and destination write failures independently of retryable source read and destination flush errors.
+     * Manages the stream buffer and tracks terminal codec and destination write failures independently of retryable source read and destination flush errors.
      */
     static final class StreamContext extends Context {
 
@@ -399,8 +399,7 @@ public abstract class BaseNCodec implements BinaryEncoder, BinaryDecoder {
         private void fail(final Throwable failure, final Throwable retryCause) {
             this.failure = failure;
             this.retryCause = retryCause;
-            buffer = null;
-            pos = readPos = 0;
+            releaseBuffer();
         }
 
         /**
@@ -429,6 +428,23 @@ public abstract class BaseNCodec implements BinaryEncoder, BinaryDecoder {
          */
         boolean isFailure(final Throwable candidate) {
             return failure == candidate;
+        }
+
+        /**
+         * Releases the buffer and resets its positions without changing EOF or failure state.
+         */
+        void releaseBuffer() {
+            buffer = null;
+            pos = readPos = 0;
+        }
+
+        /**
+         * Releases the buffer once conversion has finished and all output has been consumed.
+         */
+        void releaseBufferIfFinished() {
+            if (eof && readPos == pos) {
+                releaseBuffer();
+            }
         }
     }
 

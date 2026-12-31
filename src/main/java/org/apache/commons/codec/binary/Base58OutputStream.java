@@ -50,8 +50,9 @@ import java.io.OutputStream;
  * </p>
  *
  * <p>
- * The complete input is retained until EOF. Memory usage is proportional to the accumulated input and conversion output. Configure both input limits
- * appropriately for larger trusted values because encoded output can exceed the decode limit.
+ * This stream accumulates the complete input until EOF and releases the codec buffer when the result is written or the stream is closed.
+ * Memory usage is proportional to the accumulated input and conversion output. Configure both input limits appropriately for larger trusted values
+ * because encoded output can exceed the decode limit.
  * </p>
  *
  * <p>
