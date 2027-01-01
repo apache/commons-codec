@@ -446,6 +446,16 @@ class Base32Test {
 
     @ParameterizedTest
     @EnumSource(CodecPolicy.class)
+    void testBuilderPaddingByte(final CodecPolicy policy) {
+        final Base32 codec = Base32.builder().setPadding((byte) '_').setDecodingPolicy(policy).get();
+        final byte[] data = "fox".getBytes(CHARSET_UTF8);
+        final String encoded = codec.encodeToString(data);
+        assertEquals("MZXXQ___", encoded);
+        assertArrayEquals(data, codec.decode(encoded));
+    }
+
+    @ParameterizedTest
+    @EnumSource(CodecPolicy.class)
     void testBuilderPaddingRejectsDecodeAliasAndWhitespace(final CodecPolicy policy) {
         final Base32.Builder builder = Base32.builder().setDecodingPolicy(policy);
         final byte[] table = builder.getDecodeTable().clone();
@@ -454,19 +464,6 @@ class Base32Test {
         assertThrows(IllegalArgumentException.class, builder::get);
         builder.setPadding((byte) ' ');
         assertThrows(IllegalArgumentException.class, builder::get);
-    }
-
-    @Test
-    void testBuilderPadingByte() {
-        assertNull(Base32.builder().get().getLineSeparator());
-        assertNull(Base32.builder().setLineSeparator(BaseNCodec.CHUNK_SEPARATOR).get().getLineSeparator());
-        assertArrayEquals(BaseNCodec.CHUNK_SEPARATOR, Base32.builder().setLineLength(4).setLineSeparator(BaseNCodec.CHUNK_SEPARATOR).get().getLineSeparator());
-        assertArrayEquals(BaseNCodec.CHUNK_SEPARATOR, Base32.builder().setLineLength(4).setLineSeparator(null).get().getLineSeparator());
-        assertArrayEquals(BaseNCodec.CHUNK_SEPARATOR, Base32.builder().setLineLength(10).setLineSeparator(null).get().getLineSeparator());
-        assertNull(Base32.builder().setLineLength(-1).setLineSeparator(null).get().getLineSeparator());
-        assertNull(Base32.builder().setLineLength(0).setLineSeparator(null).get().getLineSeparator());
-        assertArrayEquals(new byte[] { 1 }, Base32.builder().setLineLength(4).setLineSeparator((byte) 1).get().getLineSeparator());
-        assertEquals("MZXXQ___", Base32.builder().setLineLength(4).setPadding((byte) '_').get().encodeToString("fox".getBytes(CHARSET_UTF8)));
     }
 
     @Test
@@ -585,25 +582,25 @@ class Base32Test {
         final Base32 codec = new Base32();
         final byte[][] b = BaseNTestData.randomData(codec, i);
         assertEquals(b[1].length, codec.getEncodedLength(b[0]), i + " " + codec.lineLength);
-        // assertEquals(b[0], codec.decode(b[1]));
+        assertArrayEquals(b[0], codec.decode(b[1]));
     }
 
     @ParameterizedTest
     @MethodSource("rangeProvider")
     void testRandomBytesChunked(final int i) {
-        final Base32 codec = new Base32(10);
+        final Base32 codec = Base32.builder().setLineLength(10).get();
         final byte[][] b = BaseNTestData.randomData(codec, i);
         assertEquals(b[1].length, codec.getEncodedLength(b[0]), i + " " + codec.lineLength);
-        // assertEquals(b[0], codec.decode(b[1]));
+        assertArrayEquals(b[0], codec.decode(b[1]));
     }
 
     @ParameterizedTest
     @MethodSource("rangeProvider")
     void testRandomBytesHex(final int i) {
-        final Base32 codec = new Base32(true);
+        final Base32 codec = Base32.builder().setHexEncodeTable(true).get();
         final byte[][] b = BaseNTestData.randomData(codec, i);
         assertEquals(b[1].length, codec.getEncodedLength(b[0]), i + " " + codec.lineLength);
-        // assertEquals(b[0], codec.decode(b[1]));
+        assertArrayEquals(b[0], codec.decode(b[1]));
     }
 
     @ParameterizedTest
