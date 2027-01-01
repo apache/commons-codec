@@ -743,6 +743,31 @@ class Base32Test {
         assertAlphabet(codec, useHex ? BASE32HEX_TEST_CASES : BASE32_TEST_CASES);
     }
 
+    @ParameterizedTest(name = "{0}, useHex={1}")
+    @CsvSource({ "LENIENT, false", "LENIENT, true", "STRICT, false", "STRICT, true" })
+    void testConstructorWithDecodingPolicy(final CodecPolicy policy, final boolean useHex) {
+        final String separator = "!?";
+        final Base32 codec = new Base32(10, StringUtils.getBytesUsAscii(separator), useHex, (byte) '%', policy);
+        final byte[] input = StringUtils.getBytesUsAscii("foobar");
+        // The requested line length rounds down to eight, placing each block on its own line.
+        final String first = useHex ? "CPNMUOJ1" : "MZXW6YTB";
+        final String last = useHex ? "E8%%%%%%" : "OI%%%%%%";
+        final String expected = first + separator + last + separator;
+        assertEquals(policy, codec.getCodecPolicy());
+        assertEquals(expected, codec.encodeToString(input));
+        assertEquals(expected.length(), codec.getEncodedLength(input));
+        assertArrayEquals(input, codec.decode(expected));
+
+        // Omit each separator independently, then append a complete line after the padded block.
+        for (final String encoded : new String[] { first + last + separator, first + separator + last, expected + first + separator }) {
+            if (policy == CodecPolicy.STRICT) {
+                assertThrows(IllegalArgumentException.class, () -> codec.decode(encoded), encoded);
+            } else {
+                assertArrayEquals(input, codec.decode(encoded), encoded);
+            }
+        }
+    }
+
     @ParameterizedTest(name = "{0}")
     @MethodSource("constructorCases")
     void testConstructors(final Base32 codec, final String separator, final String expected) {
