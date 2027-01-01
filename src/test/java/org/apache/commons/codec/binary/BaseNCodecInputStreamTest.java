@@ -57,6 +57,7 @@ import java.util.stream.Stream;
 
 import org.apache.commons.codec.CodecPolicy;
 import org.apache.commons.io.function.IORunnable;
+import org.apache.commons.lang3.ArrayUtils;
 import org.apache.commons.lang3.reflect.FieldUtils;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -398,8 +399,9 @@ class BaseNCodecInputStreamTest {
     static Stream<Arguments> strictInvalidInputs() {
         final Base64 base64 = Base64.builder().setDecodingPolicy(CodecPolicy.STRICT).get();
         final Base32 base32 = Base32.builder().setDecodingPolicy(CodecPolicy.STRICT).get();
-        return Stream.of(Arguments.of(base64, "Zg==A"), Arguments.of(base64, "Zg==!"), Arguments.of(base64, "Zg="), Arguments.of(base64, "Zh=="),
-                Arguments.of(base64, "Zm9vYg==A"), Arguments.of(base32, "MY======A"), Arguments.of(base32, "MY======!"), Arguments.of(base32, "MY====="),
+        return Stream.of(Arguments.of(base64, "Zg==A"), Arguments.of(base64, "Zg==!"), Arguments.of(base64, "Zg==Zw=="),
+                Arguments.of(base64, "Zg="), Arguments.of(base64, "Zh=="), Arguments.of(base64, "Zm9vYg==A"),
+                Arguments.of(base32, "MY======A"), Arguments.of(base32, "MY======!"), Arguments.of(base32, "MY======M4======"), Arguments.of(base32, "MY====="),
                 Arguments.of(base32, "MZ======"), Arguments.of(base32, "MZXW6YTBOI======A"),
                 Arguments.of(Base16.builder().setDecodingPolicy(CodecPolicy.STRICT).get(), "0"), Arguments.of(new Base45(), "0"),
                 Arguments.of(new Base58(), "0"));
@@ -806,6 +808,20 @@ class BaseNCodecInputStreamTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("paddedCodecs")
+    void testLenientPaddingDiscardsNextValueInSameRead(final String name, final BaseNCodec codec) throws IOException {
+        final byte[] decoded = { 'f' };
+        final byte[] input = ArrayUtils.addAll(codec.encode(decoded), codec.encode(new byte[] { 'g' }));
+        final EofTrackingInputStream source = new EofTrackingInputStream(input, input.length, false);
+        try (InputStream stream = newStream(source, codec, false)) {
+            assertArrayEquals(decoded, readAll(stream, 64));
+            assertFinished(stream, source);
+            assertEquals(1, source.readCalls);
+            assertEquals(input.length, source.position, "The source returned both values in the same read");
+        }
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("paddedCodecs")
     void testLenientPaddingDoesNotConsumeTheNextChunk(final String name, final BaseNCodec codec) throws IOException {
         final byte[] decoded = payload(7);
         final byte[] encoded = codec.encode(decoded);
@@ -838,6 +854,21 @@ class BaseNCodecInputStreamTest {
                 }
                 assertEquals(-1, stream.read());
             });
+        }
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("paddedCodecs")
+    void testLenientPaddingLeavesRemainingPaddingUnread(final String name, final BaseNCodec codec) throws IOException {
+        // One input byte requires multiple padding bytes in both Base32 and Base64.
+        final byte[] decoded = { 'f' };
+        final byte[] encoded = codec.encode(decoded);
+        final EofTrackingInputStream source = new EofTrackingInputStream(encoded, 1, false);
+        try (InputStream stream = newStream(source, codec, false)) {
+            assertArrayEquals(decoded, readAll(stream, 64));
+            assertFinished(stream, source);
+            assertEquals(ArrayUtils.indexOf(encoded, codec.pad) + 1, source.position);
+            assertEquals(codec.pad & 0xff, source.read(), "The next padding byte remains in the underlying stream");
         }
     }
 

@@ -30,9 +30,20 @@ import org.apache.commons.codec.binary.BaseNCodecInputStream.AbstracBuilder; // 
  * </p>
  *
  * <p>
- * Decoding is lenient by default and stops at the first padding byte. Strict decoding checks the configured alphabet, padding, line separators, and
- * trailing bits. Read to EOF to complete validation. If decoding fails, the current and subsequent nonempty reads and positive skips throw
- * {@link java.io.IOException} and {@link #available()} returns zero.
+ * Lenient decoding (the default) stops at the first padding byte. This stream discards any bytes that follow it in the same read from the underlying
+ * stream. Depending on how the input is split across reads, the underlying stream may still contain unread padding or may have advanced past the
+ * encoded value.
+ * </p>
+ *
+ * <p>
+ * If other data follows the encoded value, wrap the source in a bounded input stream that covers only the encoded value and its padding. Configure
+ * the bounded stream to leave the source open when closed. After the decoder reaches EOF, drain any remaining bytes from the bounded stream before
+ * reading the next field.
+ * </p>
+ *
+ * <p>
+ * Strict decoding checks the configured alphabet, padding, line separators, and trailing bits. Read to EOF to complete validation. If decoding fails,
+ * the current and subsequent nonempty reads and positive skips throw {@link java.io.IOException} and {@link #available()} returns zero.
  * </p>
  *
  * <p>
