@@ -529,8 +529,13 @@ class Base32Test {
 
     @Test
     void testCodec200() {
-        final Base32 codec = new Base32(true, (byte) 'W'); // should be allowed
-        assertNotNull(codec);
+        // 'W' is a standard Base32 digit, but the Base32 Hex alphabet ends at 'V'.
+        final Base32 codec = new Base32(true, (byte) 'W');
+        final byte[] data = { 'f' };
+        final String encoded = codec.encodeToString(data);
+        assertEquals("COWWWWWW", encoded);
+        assertArrayEquals(data, codec.decode(encoded));
+        assertArrayEquals(data, codec.decode(encoded + encoded), "Decoding must stop at the first 'W'");
     }
 
     @ParameterizedTest
