@@ -323,11 +323,6 @@ public class Base32 extends BaseNCodec {
     }
 
     /**
-     * Number of bytes to reserve for an encoded block, including any line separator.
-     */
-    private final int encodeSize;
-
-    /**
      * Line separator for encoding and strict decoding. Only used if lineLength &gt; 0.
      */
     private final byte[] lineSeparator;
@@ -393,10 +388,8 @@ public class Base32 extends BaseNCodec {
                 final String sep = StringUtils.newStringUtf8(lineSeparator);
                 throw new IllegalArgumentException("lineSeparator must not contain Base32 characters: [" + sep + "]");
             }
-            this.encodeSize = BYTES_PER_ENCODED_BLOCK + lineSeparator.length;
             this.lineSeparator = lineSeparator;
         } else {
-            this.encodeSize = BYTES_PER_ENCODED_BLOCK;
             this.lineSeparator = null;
         }
         if (isInAlphabet(pad) || isInEncodeTable(pad) || Character.isWhitespace(pad)) {
@@ -663,16 +656,13 @@ public class Base32 extends BaseNCodec {
     }
 
     /**
-     * <p>
-     * Encodes all of the provided data, starting at inPos, for inAvail bytes. Must be called at least twice: once with the data to encode, and once with
-     * inAvail set to "-1" to alert encoder that EOF has been reached, so flush last remaining bytes (if not multiple of 5).
-     * </p>
+     * Encodes complete five-byte blocks into the context buffer. At EOF, writes any remaining bytes as a padded block and terminates the final
+     * nonempty line if chunking is enabled.
      *
-     * @param input   byte[] array of binary data to Base32 encode.
+     * @param input   The binary data to encode.
      * @param inPos   Position to start reading data from.
-     * @param inAvail Amount of bytes available from input for encoding.
+     * @param inAvail Number of input bytes to encode, or {@link #EOF} to finish encoding.
      * @param context The context to be used.
-     * @throws IllegalArgumentException Thrown when a problem is detected processing data.
      */
     @Override
     void encode(final byte[] input, int inPos, final int inAvail, final Context context) {
@@ -680,15 +670,13 @@ public class Base32 extends BaseNCodec {
         if (context.eof) {
             return;
         }
-        // inAvail < 0 is how we're informed of EOF in the underlying data we're
-        // encoding.
         if (inAvail < 0) {
             context.eof = true;
-            if (0 == context.modulus && lineLength == 0) {
-                return; // no leftovers to process and not using chunking
+            final int blockSize = context.modulus == 0 ? 0 : BYTES_PER_ENCODED_BLOCK;
+            if (blockSize == 0 && (lineLength == 0 || context.currentLinePos == 0)) {
+                return;
             }
-            final byte[] buffer = ensureBufferSize(encodeSize, context);
-            final int savedPos = context.pos;
+            final byte[] buffer = ensureBufferSize(blockSize + (lineLength > 0 ? lineSeparator.length : 0), context);
             switch (context.modulus) { // % 5
             case 0:
                 break;
@@ -735,15 +723,13 @@ public class Base32 extends BaseNCodec {
             default:
                 throw new IllegalStateException("Impossible modulus " + context.modulus);
             }
-            context.currentLinePos += context.pos - savedPos; // keep track of current line position
-            // if currentPos == 0 we are at the start of a line, so don't add CRLF
-            if (lineLength > 0 && context.currentLinePos > 0) { // add chunk separator if required
+            context.currentLinePos += blockSize;
+            if (lineLength > 0) {
                 System.arraycopy(lineSeparator, 0, buffer, context.pos, lineSeparator.length);
                 context.pos += lineSeparator.length;
             }
         } else {
             for (int i = 0; i < inAvail; i++) {
-                final byte[] buffer = ensureBufferSize(encodeSize, context);
                 context.modulus = (context.modulus + 1) % BYTES_PER_UNENCODED_BLOCK;
                 int b = input[inPos++];
                 if (b < 0) {
@@ -751,6 +737,9 @@ public class Base32 extends BaseNCodec {
                 }
                 context.lbitWorkArea = (context.lbitWorkArea << 8) + b; // BITS_PER_BYTE
                 if (0 == context.modulus) { // we have enough bytes to create our output
+                    context.currentLinePos += BYTES_PER_ENCODED_BLOCK;
+                    final boolean endOfLine = lineLength > 0 && context.currentLinePos >= lineLength;
+                    final byte[] buffer = ensureBufferSize(BYTES_PER_ENCODED_BLOCK + (endOfLine ? lineSeparator.length : 0), context);
                     buffer[context.pos++] = encodeTable[(int) (context.lbitWorkArea >> 35) & MASK_5_BITS];
                     buffer[context.pos++] = encodeTable[(int) (context.lbitWorkArea >> 30) & MASK_5_BITS];
                     buffer[context.pos++] = encodeTable[(int) (context.lbitWorkArea >> 25) & MASK_5_BITS];
@@ -759,8 +748,7 @@ public class Base32 extends BaseNCodec {
                     buffer[context.pos++] = encodeTable[(int) (context.lbitWorkArea >> 10) & MASK_5_BITS];
                     buffer[context.pos++] = encodeTable[(int) (context.lbitWorkArea >> 5) & MASK_5_BITS];
                     buffer[context.pos++] = encodeTable[(int) context.lbitWorkArea & MASK_5_BITS];
-                    context.currentLinePos += BYTES_PER_ENCODED_BLOCK;
-                    if (lineLength > 0 && lineLength <= context.currentLinePos) {
+                    if (endOfLine) {
                         System.arraycopy(lineSeparator, 0, buffer, context.pos, lineSeparator.length);
                         context.pos += lineSeparator.length;
                         context.currentLinePos = 0;

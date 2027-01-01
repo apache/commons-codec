@@ -648,6 +648,60 @@ class Base32Test {
         assertNull(context.buffer);
     }
 
+    @ParameterizedTest
+    @CsvSource({ "8, 4095", "76, 4980" })
+    void testEncodeBufferGrowth(final int lineLength, final int inputLength) {
+        final Base32 codec = Base32.builder().setLineLength(lineLength).setDecodingPolicy(CodecPolicy.STRICT).get();
+        // Both inputs encode to 8190 bytes. The first ends on a line boundary, the second needs a final CRLF.
+        for (int length = inputLength; length <= inputLength + 1; length++) {
+            final byte[] input = new byte[length];
+            Arrays.fill(input, (byte) 0xa5);
+            final BaseNCodec.Context context = new BaseNCodec.Context();
+            codec.encode(input, 0, length, context);
+            codec.encode(input, 0, BaseNCodec.EOF, context);
+            assertEquals(codec.getEncodedLength(input), context.pos);
+            if (length == inputLength) {
+                assertEquals(codec.getDefaultBufferSize(), context.buffer.length);
+            }
+            assertArrayEquals(input, codec.decode(Arrays.copyOf(context.buffer, context.pos)));
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = { 0, 1, 2, 3, 4 })
+    void testEncodeDefersAllocationUntilEof(final int length) {
+        final Base32 codec = Base32.builder().setLineLength(8).get();
+        final byte[] input = StringUtils.getBytesUsAscii(BASE32_TEST_CASES_CHUNKED[length][0]);
+        final byte[] expected = StringUtils.getBytesUsAscii(BASE32_TEST_CASES_CHUNKED[length][1]);
+        final BaseNCodec.Context context = new BaseNCodec.Context();
+        codec.encode(input, 0, input.length, context);
+        assertNull(context.buffer);
+        codec.encode(input, 0, BaseNCodec.EOF, context);
+        assertEquals(expected.length, context.pos);
+        if (length == 0) {
+            assertNull(context.buffer);
+        } else {
+            assertArrayEquals(expected, Arrays.copyOf(context.buffer, context.pos));
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = { 0, 4, 16 })
+    void testEncodeReusesExactSizeBufferForFullBlock(final int lineLength) {
+        final Base32 codec = Base32.builder().setLineLength(lineLength).get();
+        final byte[] input = StringUtils.getBytesUsAscii("fooba");
+        final byte[] buffer = new byte[8];
+        final BaseNCodec.Context context = new BaseNCodec.Context();
+        context.buffer = buffer;
+        codec.encode(input, 0, input.length, context);
+        assertSame(buffer, context.buffer);
+        assertArrayEquals(StringUtils.getBytesUsAscii("MZXW6YTB"), buffer);
+        codec.encode(input, 0, BaseNCodec.EOF, context);
+        final String expected = lineLength == 16 ? "MZXW6YTB\r\n" : "MZXW6YTB";
+        assertEquals(expected.length(), context.pos);
+        assertArrayEquals(StringUtils.getBytesUsAscii(expected), Arrays.copyOf(context.buffer, context.pos));
+    }
+
     @Test
     void testIsInAlphabet() {
         // invalid bounds
