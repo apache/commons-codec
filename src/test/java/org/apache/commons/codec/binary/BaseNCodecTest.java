@@ -211,6 +211,20 @@ class BaseNCodecTest {
         return cases.build();
     }
 
+    /**
+     * Supplies one-byte encodings starting with A, B, or C. The second digit Q has value 16, so all unused bits are zero in both codecs.
+     *
+     * @return The codec name, policy, builder, common suffix, and original byte values for A, B, and C.
+     */
+    static Stream<Arguments> decodeTableRemappedDigits() {
+        final Stream.Builder<Arguments> cases = Stream.builder();
+        for (final CodecPolicy policy : CodecPolicy.values()) {
+            cases.add(Arguments.of("Base32", policy, Base32.builder(), "Q======", 0x04, 0x0c, 0x14));
+            cases.add(Arguments.of("Base64", policy, Base64.builder(), "Q==", 0x01, 0x05, 0x09));
+        }
+        return cases.build();
+    }
+
     static Stream<Arguments> decodeTableResetAliases() {
         return Stream.of(
                 Arguments.of(Base32.builder().setDecodeTable(new byte[0]), "my======", 0x66),
@@ -562,6 +576,28 @@ class BaseNCodecTest {
             table[255] = (byte) digit;
             assertThrows(IllegalArgumentException.class, () -> builder.setDecodeTable(table), "Digit " + digit);
             assertArrayEquals(previous, builder.getDecodeTable(), "An invalid table must not replace the previous table");
+        }
+    }
+
+    @ParameterizedTest(name = "{0} {1}")
+    @MethodSource("decodeTableRemappedDigits")
+    void testBuilderSetDecodeTableRemappedDigits(final String name, final CodecPolicy policy, final AbstractBuilder<? extends BaseNCodec, ?> builder,
+            final String suffix, final int valueA, final int valueB, final int valueC) {
+        final byte[] table = builder.getDecodeTable().clone();
+        table['A'] = 1;
+        table['B'] = 0;
+        final BaseNCodec codec = builder.setDecodingPolicy(policy).setDecodeTable(table).get();
+        final byte[] a = { (byte) valueA };
+        final byte[] b = { (byte) valueB };
+        assertEquals("A" + suffix, codec.encodeToString(a));
+        assertEquals("B" + suffix, codec.encodeToString(b));
+        assertArrayEquals(new byte[] { (byte) valueC }, codec.decode("C" + suffix));
+        if (policy == CodecPolicy.STRICT) {
+            assertThrows(IllegalArgumentException.class, () -> codec.decode("A" + suffix));
+            assertThrows(IllegalArgumentException.class, () -> codec.decode("B" + suffix));
+        } else {
+            assertArrayEquals(b, codec.decode("A" + suffix));
+            assertArrayEquals(a, codec.decode("B" + suffix));
         }
     }
 
