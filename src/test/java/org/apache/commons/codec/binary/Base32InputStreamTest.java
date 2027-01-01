@@ -117,7 +117,7 @@ class Base32InputStreamTest {
      *             Thrown for some failure scenarios.
      */
     @Test
-    void testBase32EmptyInputStreamMimeChuckSize() throws Exception {
+    void testBase32EmptyInputStreamMimeChunkSize() throws Exception {
         testBase32EmptyInputStream(BaseNCodec.MIME_CHUNK_SIZE);
     }
 
@@ -128,7 +128,7 @@ class Base32InputStreamTest {
      *             Thrown for some failure scenarios.
      */
     @Test
-    void testBase32EmptyInputStreamPemChuckSize() throws Exception {
+    void testBase32EmptyInputStreamPemChunkSize() throws Exception {
         testBase32EmptyInputStream(BaseNCodec.PEM_CHUNK_SIZE);
     }
 

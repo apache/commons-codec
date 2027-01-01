@@ -35,7 +35,6 @@ public class Base32TestData {
     static final String STRING_FIXTURE = "Hello World";
 
     static final String BASE32_FIXTURE = "JBSWY3DPEBLW64TMMQ======\r\n";
-//  static final String BASE32HEX_FIXTURE = "91IMOR3F41BMUSJCCG======";
 
     /**
      * Varies the final digit of a partial block, keeping only cases with nonzero discarded bits.
