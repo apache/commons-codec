@@ -289,8 +289,8 @@ class Base32OutputStreamTest extends AbstractBaseNOutputStreamTest {
     }
 
     @ParameterizedTest(name = "{0}")
-    @MethodSource("org.apache.commons.codec.binary.Base32TestData#singleTrailingDigitCases")
-    void testSingleTrailingDigit(final String encoded, final String expected, final Base32.Builder builder) throws IOException {
+    @MethodSource("org.apache.commons.codec.binary.Base32TestData#invalidTrailingDigitCountCases")
+    void testInvalidTrailingDigitCount(final String encoded, final String expected, final Base32.Builder builder) throws IOException {
         final byte[] input = StringUtils.getBytesUsAscii(encoded);
         final ByteArrayOutputStream sink = new ByteArrayOutputStream();
         try (Base32OutputStream out = Base32OutputStream.builder().setOutputStream(sink).setEncode(false).setBaseNCodec(builder.get()).get()) {

@@ -32,16 +32,25 @@ public class Base32TestData {
 //  static final String BASE32HEX_FIXTURE = "91IMOR3F41BMUSJCCG======";
 
     /**
-     * Supplies a single trailing digit before EOF or padding, with and without a preceding complete block.
+     * Supplies final blocks of one, three, or six digits before padding or EOF, with and without a preceding complete block.
+     * Lenient decoding retains zero, one, or three complete bytes from these blocks, respectively. Strict decoding rejects all three lengths.
      *
      * @return The encoded input, expected lenient output, and a fresh builder for each case.
      */
-    static Stream<Arguments> singleTrailingDigitCases() {
+    static Stream<Arguments> invalidTrailingDigitCountCases() {
         return Stream.of(
                 Arguments.of("A", "", Base32.builder()),
                 Arguments.of("7=======", "", Base32.builder()),
                 Arguments.of("MZXW6YTBA", "fooba", Base32.builder()),
                 Arguments.of("MZXW6YTB7=======", "fooba", Base32.builder()),
+                Arguments.of("MZX", "f", Base32.builder()),
+                Arguments.of("MZX=====", "f", Base32.builder()),
+                Arguments.of("MZXW6YTBMZX", "foobaf", Base32.builder()),
+                Arguments.of("MZXW6YTBMZX=====", "foobaf", Base32.builder()),
+                Arguments.of("MZXW6Y", "foo", Base32.builder()),
+                Arguments.of("MZXW6Y==", "foo", Base32.builder()),
+                Arguments.of("MZXW6YTBMZXW6Y", "foobafoo", Base32.builder()),
+                Arguments.of("MZXW6YTBMZXW6Y==", "foobafoo", Base32.builder()),
                 Arguments.of("0=======", "", Base32.builder().setHexEncodeTable(true)),
                 Arguments.of("CPNMUOJ1V", "fooba", Base32.builder().setHexEncodeTable(true)),
                 Arguments.of("MZXW6YTB!%%%%%%%", "fooba", Base32.builder().setEncodeTable(StringUtils.getBytesUsAscii("!BCDEFGHIJKLMNOPQRSTUVWXYZ234567"))

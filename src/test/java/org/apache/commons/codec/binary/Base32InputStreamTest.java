@@ -540,8 +540,8 @@ class Base32InputStreamTest {
     }
 
     @ParameterizedTest(name = "{0}")
-    @MethodSource("org.apache.commons.codec.binary.Base32TestData#singleTrailingDigitCases")
-    void testSingleTrailingDigit(final String encoded, final String expected, final Base32.Builder builder) throws IOException {
+    @MethodSource("org.apache.commons.codec.binary.Base32TestData#invalidTrailingDigitCountCases")
+    void testInvalidTrailingDigitCount(final String encoded, final String expected, final Base32.Builder builder) throws IOException {
         final byte[] input = StringUtils.getBytesUsAscii(encoded);
         try (Base32InputStream in = Base32InputStream.builder().setInputStream(new ByteArrayInputStream(input)).setBaseNCodec(builder.get()).get()) {
             assertArrayEquals(StringUtils.getBytesUsAscii(expected), IOUtils.toByteArray(in));

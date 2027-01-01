@@ -621,8 +621,8 @@ class Base32Test {
     }
 
     @ParameterizedTest(name = "{0}")
-    @MethodSource("org.apache.commons.codec.binary.Base32TestData#singleTrailingDigitCases")
-    void testSingleTrailingDigit(final String encoded, final String expected, final Base32.Builder builder) {
+    @MethodSource("org.apache.commons.codec.binary.Base32TestData#invalidTrailingDigitCountCases")
+    void testInvalidTrailingDigitCount(final String encoded, final String expected, final Base32.Builder builder) {
         assertArrayEquals(StringUtils.getBytesUsAscii(expected), builder.get().decode(encoded));
         final Base32 strict = builder.setDecodingPolicy(CodecPolicy.STRICT).get();
         assertThrows(IllegalArgumentException.class, () -> strict.decode(encoded));
