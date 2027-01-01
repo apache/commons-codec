@@ -511,6 +511,44 @@ class Base32Test {
         assertFalse(reset.isInAlphabet((byte) '!'));
     }
 
+    @ParameterizedTest
+    @EnumSource(CodecPolicy.class)
+    void testBuilderSetEncodeTableCopiesCustomTable(final CodecPolicy policy) {
+        final byte[] custom = ENCODE_TABLE.clone();
+        custom[0] = '!';
+        custom[1] = '#';
+        final Base32.Builder builder = Base32.builder().setDecodingPolicy(policy).setEncodeTable(custom);
+        // Change one digit before building the codec and the other afterward.
+        custom[0] = 'A';
+        final Base32 codec = builder.get();
+        custom[1] = 'B';
+        final byte[] data = { 8 }; // Digits 1 and 0.
+        assertEquals("#!======", codec.encodeToString(data));
+        assertArrayEquals(data, codec.decode("#!======"));
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "LENIENT, false", "LENIENT, true", "STRICT, false", "STRICT, true" })
+    void testBuilderSetEncodeTableNullRestoresStandardAlphabet(final CodecPolicy policy, final boolean useHex) {
+        final Base32.Builder builder = Base32.builder().setDecodingPolicy(policy);
+        final byte[] custom = ENCODE_TABLE.clone();
+        custom[0] = '!';
+        final Base32 previous = useHex ? builder.setHexEncodeTable(true).get() : builder.setEncodeTable(custom).get();
+        final Base32 reset = builder.setEncodeTable((byte[]) null).get();
+        final byte[] data = { 0 };
+        final String previousEncoding = useHex ? "00======" : "!!======";
+        assertEquals(previousEncoding, previous.encodeToString(data));
+        assertArrayEquals(data, previous.decode(previousEncoding));
+        assertFalse(reset.isInAlphabet((byte) previousEncoding.charAt(0)));
+        assertEquals("AA======", reset.encodeToString(data));
+        assertArrayEquals(data, reset.decode("AA======"));
+        if (policy == CodecPolicy.STRICT) {
+            assertThrows(IllegalArgumentException.class, () -> reset.decode("aa======"));
+        } else {
+            assertArrayEquals(data, reset.decode("aa======"));
+        }
+    }
+
     @Test
     void testBuilderSetHexDecodeTableDecodesOwnOutput() {
         final Base32 base32 = Base32.builder().setHexDecodeTable(true).setLineLength(0).get();
