@@ -36,6 +36,7 @@ import java.util.stream.Stream;
 import org.apache.commons.codec.CodecPolicy;
 import org.apache.commons.codec.DecoderException;
 import org.apache.commons.lang3.ArrayUtils;
+import org.junit.jupiter.api.Named;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -228,6 +229,24 @@ class Base32Test {
                 assertArrayEquals(encoded, codec.encode(decoded));
             }
         }
+    }
+
+    /**
+     * Supplies invalid encoding tables under both decoding policies.
+     *
+     * @return The decoding policy and invalid encoding table.
+     */
+    static Stream<Arguments> invalidEncodeTableCases() {
+        final Stream.Builder<Arguments> cases = Stream.builder();
+        for (final CodecPolicy policy : CodecPolicy.values()) {
+            final byte[] duplicate = ENCODE_TABLE.clone();
+            duplicate[duplicate.length - 1] = duplicate[0];
+            cases.add(Arguments.of(policy, Named.of("empty", new byte[0])));
+            cases.add(Arguments.of(policy, Named.of("too short", Arrays.copyOf(ENCODE_TABLE, ENCODE_TABLE.length - 1))));
+            cases.add(Arguments.of(policy, Named.of("too long", ArrayUtils.add(ENCODE_TABLE, (byte) '8'))));
+            cases.add(Arguments.of(policy, Named.of("duplicate digit", duplicate)));
+        }
+        return cases.build();
     }
 
     /**
@@ -546,6 +565,27 @@ class Base32Test {
             assertThrows(IllegalArgumentException.class, () -> reset.decode("aa======"));
         } else {
             assertArrayEquals(data, reset.decode("aa======"));
+        }
+    }
+
+    @ParameterizedTest(name = "{0} {1}")
+    @MethodSource("invalidEncodeTableCases")
+    void testBuilderSetEncodeTablePreservesStateOnFailure(final CodecPolicy policy, final byte[] invalid) {
+        final Base32.Builder builder = Base32.builder().setDecodingPolicy(policy).setHexEncodeTable(true);
+        final byte[] encodeTable = builder.getEncodeTable().clone();
+        final byte[] decodeTable = builder.getDecodeTable().clone();
+        decodeTable['!'] = decodeTable['C'];
+        builder.setDecodeTable(decodeTable);
+        assertThrows(IllegalArgumentException.class, () -> builder.setEncodeTable(invalid));
+        assertArrayEquals(encodeTable, builder.getEncodeTable());
+        assertArrayEquals(decodeTable, builder.getDecodeTable());
+        final Base32 codec = builder.get();
+        assertEquals(policy, codec.getCodecPolicy());
+        assertAlphabet(codec, BASE32HEX_TEST_CASES);
+        if (policy == CodecPolicy.STRICT) {
+            assertThrows(IllegalArgumentException.class, () -> codec.decode("!O======"));
+        } else {
+            assertArrayEquals(new byte[] { 'f' }, codec.decode("!O======"));
         }
     }
 
