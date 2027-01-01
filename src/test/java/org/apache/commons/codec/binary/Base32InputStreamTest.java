@@ -49,6 +49,21 @@ class Base32InputStreamTest {
     private static final String STRING_FIXTURE = "Hello World";
 
     /**
+     * Checks each unsigned byte returned by {@link InputStream#read()} and verifies that subsequent reads report EOF.
+     *
+     * @param expected The expected bytes.
+     * @param in The stream to read.
+     * @throws IOException If a read fails.
+     */
+    private static void assertSingleByteReads(final byte[] expected, final InputStream in) throws IOException {
+        for (int i = 0; i < expected.length; i++) {
+            assertEquals(expected[i] & 0xff, in.read(), "Byte at index " + i);
+        }
+        assertEquals(-1, in.read(), "EOF");
+        assertEquals(-1, in.read(), "Still EOF");
+    }
+
+    /**
      * Creates a strict decoder using the stream constructor that accepts line settings.
      */
     private static Base32InputStream newStrictDecoder(final byte[] encoded, final int lineLength, final byte[] separator) {
@@ -307,71 +322,37 @@ class Base32InputStreamTest {
     /**
      * Tests encoding, decoding, and round trips through nested streams using single-byte reads.
      *
-     * @param encoded
-     *            base32 encoded data
-     * @param decoded
-     *            the data from above, but decoded
-     * @param chunkSize
-     *            chunk size (line-length) of the base32 encoded data.
-     * @param separator
-     *            Line separator in the base32 encoded data.
-     * @throws Exception
-     *             Thrown if a bug occurs in the Base32 commons-codec implementation.
+     * @param encoded The Base32 encoding.
+     * @param decoded The original bytes.
+     * @param chunkSize The requested line length.
+     * @param separator The line separator.
+     * @throws IOException If a stream operation fails.
      */
-    private void testByteByByte(final byte[] encoded, final byte[] decoded, final int chunkSize, final byte[] separator) throws Exception {
-
-        // Start with encode.
-        InputStream in;
-        in = new Base32InputStream(new ByteArrayInputStream(decoded), true, chunkSize, separator);
-        byte[] output = new byte[encoded.length];
-        for (int i = 0; i < output.length; i++) {
-            output[i] = (byte) in.read();
+    private void testByteByByte(final byte[] encoded, final byte[] decoded, final int chunkSize, final byte[] separator) throws IOException {
+        final Base32 codec = Base32.builder().setLineLength(chunkSize).setLineSeparator(separator).get();
+        final Base32InputStream.Builder encoder = Base32InputStream.builder().setEncode(true).setBaseNCodec(codec);
+        try (Base32InputStream in = encoder.setByteArray(decoded).get()) {
+            assertSingleByteReads(encoded, in);
         }
-
-        assertEquals(-1, in.read(), "EOF");
-        assertEquals(-1, in.read(), "Still EOF");
-        assertArrayEquals(encoded, output, "Streaming base32 encode");
-
-        in.close();
-
-        // Now let's try to decode.
-        in = new Base32InputStream(new ByteArrayInputStream(encoded));
-        output = new byte[decoded.length];
-        for (int i = 0; i < output.length; i++) {
-            output[i] = (byte) in.read();
+        try (Base32InputStream in = Base32InputStream.builder().setByteArray(encoded).get()) {
+            assertSingleByteReads(decoded, in);
         }
-
-        assertEquals(-1, in.read(), "EOF");
-        assertEquals(-1, in.read(), "Still EOF");
-        assertArrayEquals(decoded, output, "Streaming base32 decode");
-
-        in.close();
-
-        // I always wanted to do this! (wrap encoder with decoder etc.).
-        in = new ByteArrayInputStream(decoded);
+        InputStream nested = new ByteArrayInputStream(decoded);
         for (int i = 0; i < 10; i++) {
-            in = new Base32InputStream(in, true, chunkSize, separator);
-            in = new Base32InputStream(in, false);
+            nested = new Base32InputStream(encoder.setInputStream(nested).get());
         }
-        output = new byte[decoded.length];
-        for (int i = 0; i < output.length; i++) {
-            output[i] = (byte) in.read();
+        try (InputStream in = nested) {
+            assertSingleByteReads(decoded, in);
         }
-
-        assertEquals(-1, in.read(), "EOF");
-        assertEquals(-1, in.read(), "Still EOF");
-        assertArrayEquals(decoded, output, "Streaming base32 wrap-wrap-wrap!");
     }
 
     /**
-     * Tests the bug reported in CODEC-105. Bad interactions with InputStream when reading one byte at a time.
+     * Tests CODEC-105 by encoding three line feeds supplied one byte at a time.
      */
     @Test
     void testCodec105() throws IOException {
-        try (Base32InputStream in = new Base32InputStream(new Codec105ErrorInputStream(), true, 0, null)) {
-            for (int i = 0; i < 5; i++) {
-                in.read();
-            }
+        try (Base32InputStream in = Base32InputStream.builder().setInputStream(new Codec105ErrorInputStream()).setEncode(true).get()) {
+            assertSingleByteReads(StringUtils.getBytesUsAscii("BIFAU==="), in);
         }
     }
 
@@ -462,6 +443,14 @@ class Base32InputStreamTest {
             assertThrows(IndexOutOfBoundsException.class, () -> in.read(buf, buf.length + 1, 0), "Base32InputStream.read(buf, buf.length + 1, 0)");
             assertThrows(IndexOutOfBoundsException.class, () -> in.read(buf, buf.length - 1, 2), "Base32InputStream.read(buf, buf.length - 1, 2)");
         }
+    }
+
+    /**
+     * Tests that decoding {@code 74======} returns 255 before reporting EOF.
+     */
+    @Test
+    void testReadUnsignedByteBeforeEof() throws IOException {
+        testByteByByte(StringUtils.getBytesUsAscii("74======"), new byte[] { (byte) 0xff }, 0, null);
     }
 
     /**
