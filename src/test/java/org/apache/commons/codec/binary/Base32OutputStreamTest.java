@@ -31,6 +31,7 @@ import org.apache.commons.codec.CodecPolicy;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * Tests {@link Base32OutputStream}.
@@ -285,6 +286,16 @@ class Base32OutputStreamTest extends AbstractBaseNOutputStreamTest {
         output = byteOut.toByteArray();
 
         assertArrayEquals(decoded, output, "Streaming byte-by-byte Base32 wrap-wrap-wrap!");
+    }
+
+    @ParameterizedTest(name = "useBuilder={0}")
+    @ValueSource(booleans = { false, true })
+    void testDefaultEncoding(final boolean useBuilder) throws IOException {
+        final ByteArrayOutputStream sink = new ByteArrayOutputStream();
+        try (Base32OutputStream out = useBuilder ? Base32OutputStream.builder().setOutputStream(sink).get() : new Base32OutputStream(sink)) {
+            out.write(StringUtils.getBytesUsAscii("foobar"));
+        }
+        assertArrayEquals(StringUtils.getBytesUsAscii("MZXW6YTBOI======"), sink.toByteArray());
     }
 
     @ParameterizedTest(name = "{0}")
