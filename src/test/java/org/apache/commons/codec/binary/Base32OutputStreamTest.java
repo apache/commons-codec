@@ -18,6 +18,7 @@
 package org.apache.commons.codec.binary;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -241,6 +242,43 @@ class Base32OutputStreamTest extends AbstractBaseNOutputStreamTest {
         output = byteOut.toByteArray();
 
         assertArrayEquals(decoded, output, "Streaming byte-by-byte Base32 wrap-wrap-wrap!");
+    }
+
+    @ParameterizedTest(name = "encode={0}")
+    @MethodSource("org.apache.commons.codec.binary.Base32TestData#streamConstructorCases")
+    void testConstructorWithEncode(final boolean encode, final byte[] input, final byte[] expected) throws IOException {
+        final ByteArrayOutputStream sink = new ByteArrayOutputStream();
+        try (Base32OutputStream out = new Base32OutputStream(sink, encode)) {
+            assertFalse(out.isStrictDecoding());
+            out.write(input);
+        }
+        assertArrayEquals(expected, sink.toByteArray());
+    }
+
+    @ParameterizedTest(name = "encode={0}")
+    @MethodSource("org.apache.commons.codec.binary.Base32TestData#streamConstructorLineCases")
+    void testConstructorWithLineSettings(final boolean encode, final int lineLength, final byte[] separator, final byte[] input, final byte[] expected)
+            throws IOException {
+        final ByteArrayOutputStream sink = new ByteArrayOutputStream();
+        try (Base32OutputStream out = new Base32OutputStream(sink, encode, lineLength, separator)) {
+            assertFalse(out.isStrictDecoding());
+            out.write(input);
+        }
+        assertArrayEquals(expected, sink.toByteArray());
+    }
+
+    @ParameterizedTest(name = "encode={0}")
+    @MethodSource("org.apache.commons.codec.binary.Base32TestData#streamConstructorLineCases")
+    void testConstructorWithPolicy(final boolean encode, final int lineLength, final byte[] separator, final byte[] input, final byte[] expected)
+            throws IOException {
+        for (final CodecPolicy policy : CodecPolicy.values()) {
+            final ByteArrayOutputStream sink = new ByteArrayOutputStream();
+            try (Base32OutputStream out = new Base32OutputStream(sink, encode, lineLength, separator, policy)) {
+                assertEquals(policy == CodecPolicy.STRICT, out.isStrictDecoding());
+                out.write(input);
+            }
+            assertArrayEquals(expected, sink.toByteArray());
+        }
     }
 
     @ParameterizedTest(name = "useBuilder={0}")

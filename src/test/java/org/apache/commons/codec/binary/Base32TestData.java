@@ -179,6 +179,29 @@ public class Base32TestData {
     }
 
     /**
+     * Supplies both directions for the stream constructors without line settings.
+     *
+     * @return The encode flag, input bytes, and expected output bytes.
+     */
+    static Stream<Arguments> streamConstructorCases() {
+        final byte[] plain = StringUtils.getBytesUsAscii("foobar");
+        final byte[] encoded = StringUtils.getBytesUsAscii("MZXW6YTBOI======");
+        return Stream.of(Arguments.of(true, plain, encoded), Arguments.of(false, encoded, plain));
+    }
+
+    /**
+     * Supplies both directions for the stream constructors with a line length rounded down to eight.
+     *
+     * @return The encode flag, requested line length, separator, input bytes, and expected output bytes.
+     */
+    static Stream<Arguments> streamConstructorLineCases() {
+        final byte[] plain = StringUtils.getBytesUsAscii("foobar");
+        final byte[] encoded = StringUtils.getBytesUsAscii("MZXW6YTB!?OI======!?");
+        final byte[] separator = StringUtils.getBytesUsAscii("!?");
+        return Stream.of(Arguments.of(true, 10, separator, plain, encoded), Arguments.of(false, 10, separator, encoded, plain));
+    }
+
+    /**
      * Builds a strict codec with the line settings from a multiline test case.
      *
      * @param lineLength The requested line length.

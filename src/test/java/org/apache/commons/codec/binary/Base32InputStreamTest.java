@@ -295,6 +295,37 @@ class Base32InputStreamTest {
         assertEquals(STRING_FIXTURE.substring(1), str);
     }
 
+    @ParameterizedTest(name = "encode={0}")
+    @MethodSource("org.apache.commons.codec.binary.Base32TestData#streamConstructorCases")
+    void testConstructorWithEncode(final boolean encode, final byte[] input, final byte[] expected) throws IOException {
+        try (Base32InputStream in = new Base32InputStream(new ByteArrayInputStream(input), encode)) {
+            assertFalse(in.isStrictDecoding());
+            assertSingleByteReads(expected, in);
+        }
+    }
+
+    @ParameterizedTest(name = "encode={0}")
+    @MethodSource("org.apache.commons.codec.binary.Base32TestData#streamConstructorLineCases")
+    void testConstructorWithLineSettings(final boolean encode, final int lineLength, final byte[] separator, final byte[] input, final byte[] expected)
+            throws IOException {
+        try (Base32InputStream in = new Base32InputStream(new ByteArrayInputStream(input), encode, lineLength, separator)) {
+            assertFalse(in.isStrictDecoding());
+            assertSingleByteReads(expected, in);
+        }
+    }
+
+    @ParameterizedTest(name = "encode={0}")
+    @MethodSource("org.apache.commons.codec.binary.Base32TestData#streamConstructorLineCases")
+    void testConstructorWithPolicy(final boolean encode, final int lineLength, final byte[] separator, final byte[] input, final byte[] expected)
+            throws IOException {
+        for (final CodecPolicy policy : CodecPolicy.values()) {
+            try (Base32InputStream in = new Base32InputStream(new ByteArrayInputStream(input), encode, lineLength, separator, policy)) {
+                assertEquals(policy == CodecPolicy.STRICT, in.isStrictDecoding());
+                assertSingleByteReads(expected, in);
+            }
+        }
+    }
+
     /**
      * Tests markSupported.
      *
