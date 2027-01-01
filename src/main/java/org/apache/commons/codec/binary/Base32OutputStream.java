@@ -86,6 +86,7 @@ public class Base32OutputStream extends BaseNCodecOutputStream<Base32, Base32Out
      * Constructs a new Builder.
      *
      * @return A new Builder.
+     * @since 1.20.0
      */
     public static Builder builder() {
         return new Builder();
