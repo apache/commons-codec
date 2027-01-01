@@ -768,10 +768,15 @@ public class Base32 extends BaseNCodec {
     }
 
     /**
-     * Tests whether the {@code octet} is in the Base32 alphabet.
+     * Tests whether the configured decode table maps the given byte to a Base32 digit.
+     *
+     * <p>
+     * This check includes aliases regardless of the decoding policy. For example, the built-in Base32 and Base32 Hex decode tables both map
+     * {@code 'a'} to the same digit as {@code 'A'}, so this method returns {@code true} for {@code 'a'} even though strict decoding rejects it.
+     * </p>
      *
      * @param octet The value to test.
-     * @return {@code true} if the value is defined in the Base32 alphabet {@code false} otherwise.
+     * @return {@code true} if the byte maps to a Base32 digit, {@code false} otherwise.
      */
     @Override
     public boolean isInAlphabet(final byte octet) {
