@@ -680,6 +680,28 @@ class Base32Test {
         assertArrayEquals(data, codec.decode(encoded + encoded), "Decoding must stop at the first 'W'");
     }
 
+    @ParameterizedTest(name = "useHex={0}, lineLength={1}, separator={2}")
+    @CsvSource(nullValues = "null", value = {
+            "false,  0, !?, MZXW6YTBOI======",
+            "true,   0, !?, CPNMUOJ1E8======",
+            "false, 10, !?, MZXW6YTB!?OI======!?",
+            "true,  10, !?, CPNMUOJ1!?E8======!?",
+            "false, 16, !?, MZXW6YTBOI======!?",
+            "true,  16, !?, CPNMUOJ1E8======!?",
+            "false, 32, null, MZXW6YTBOI======",
+            "true,  32, null, CPNMUOJ1E8======",
+            "false, 32, '', MZXW6YTBOI======",
+            "true,  32, '', CPNMUOJ1E8======"
+    })
+    void testConstructorAlphabetAndChunking(final boolean useHex, final int lineLength, final String separator, final String expected) {
+        final Base32 codec = new Base32(lineLength, StringUtils.getBytesUsAscii(separator), useHex);
+        final byte[] input = StringUtils.getBytesUsAscii("foobar");
+        final byte[] encoded = StringUtils.getBytesUsAscii(expected);
+        assertArrayEquals(encoded, codec.encode(input));
+        assertArrayEquals(input, codec.decode(encoded));
+        assertEquals(encoded.length, codec.getEncodedLength(input));
+    }
+
     @ParameterizedTest
     @ValueSource(booleans = { false, true })
     void testConstructorReusesBuiltInDecodeTable(final boolean useHex) {
@@ -696,7 +718,6 @@ class Base32Test {
         base32 = new Base32(-1);
         base32 = new Base32(-1, new byte[] {});
         base32 = new Base32(32, new byte[] {});
-        base32 = new Base32(32, new byte[] {}, false);
         // This is different behavior than Base64 which validates the separator
         // even when line length is negative.
         base32 = new Base32(-1, new byte[] { 'A' });
