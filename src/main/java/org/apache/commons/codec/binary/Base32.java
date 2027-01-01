@@ -65,8 +65,13 @@ public class Base32 extends BaseNCodec {
      * </p>
      *
      * <p>
-     * Passing {@code null} restores the decode table for the current alphabet, including case-insensitive decoding for the built-in Base32 and
-     * Base32 Hex alphabets in lenient mode. Selecting an encode table or switching alphabets replaces any custom decode table.
+     * Passing {@code null} to {@link #setDecodeTable(byte[])} restores the decode table for the current alphabet, including case-insensitive decoding
+     * for the built-in Base32 and Base32 Hex alphabets in lenient mode. Calling {@link #setEncodeTable(byte...)} replaces any custom decode table.
+     * </p>
+     *
+     * <p>
+     * Both {@link #setHexEncodeTable(boolean)} and {@link #setHexDecodeTable(boolean)} replace the encode and decode tables.
+     * Passing {@code true} selects Base32 Hex. Passing {@code false} to either method restores standard Base32.
      * </p>
      *
      * @since 1.17.0
@@ -119,12 +124,13 @@ public class Base32 extends BaseNCodec {
         }
 
         /**
-         * Sets the encode and decode tables to use Base32 hexadecimal if {@code true}, otherwise use the Base32 alphabet.
+         * Sets the encode and decode tables for Base32 Hex or standard Base32.
+         *
          * <p>
-         * This overrides a value previously set with {@link #setEncodeTable(byte...)}.
+         * This method is equivalent to {@link #setHexEncodeTable(boolean)} and replaces any custom encode or decode table.
          * </p>
          *
-         * @param useHex use Base32 hexadecimal if {@code true}, otherwise use the Base32 alphabet.
+         * @param useHex {@code true} to select Base32 Hex, {@code false} to restore standard Base32.
          * @return {@code this} instance.
          * @since 1.18.0
          */
@@ -133,18 +139,14 @@ public class Base32 extends BaseNCodec {
         }
 
         /**
-         * Sets the encode table to use Base32 hexadecimal if {@code true}, otherwise use the Base32 alphabet.
+         * Sets the encode and decode tables for Base32 Hex or standard Base32.
+         *
          * <p>
-         * This overrides a value previously set with {@link #setEncodeTable(byte...)}.
+         * This method is equivalent to {@link #setHexDecodeTable(boolean)} and replaces any custom encode or decode table.
          * </p>
          *
-         * @param useHex
-         *               <ul>
-         *               <li>If true, then use <a href="https://datatracker.ietf.org/doc/html/rfc4648#section-7">RFC 4648 Section 7, Table 4: Base 32 Encoding
-         *               with Extended Hex Alphabet</a></li>
-         *               <li>If false, then use <a href="https://datatracker.ietf.org/doc/html/rfc4648#section-6">RFC 4648 Section 6, Table 3: The Base 32
-         *               Alphabet</a></li>
-         *               </ul>
+         * @param useHex {@code true} to select <a href="https://datatracker.ietf.org/doc/html/rfc4648#section-7">Base32 Hex (RFC 4648, Section 7)</a>,
+         *               {@code false} to restore <a href="https://datatracker.ietf.org/doc/html/rfc4648#section-6">standard Base32 (RFC 4648, Section 6)</a>.
          * @return {@code this} instance.
          * @since 1.18.0
          */

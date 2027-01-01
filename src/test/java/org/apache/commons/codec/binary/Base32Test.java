@@ -164,6 +164,20 @@ class Base32Test {
     // @formatter:on
 
     /**
+     * Checks both encoding and decoding against the expected alphabet.
+     *
+     * @param codec The codec under test.
+     * @param samples The plain text and encoded text pairs for the alphabet.
+     */
+    private static void assertAlphabet(final Base32 codec, final String[][] samples) {
+        for (final String[] sample : samples) {
+            final byte[] data = sample[0].getBytes(CHARSET_UTF8);
+            assertEquals(sample[1], codec.encodeToString(data));
+            assertArrayEquals(data, codec.decode(sample[1]));
+        }
+    }
+
+    /**
      * Test Base32 decoding of the final trailing bits. Trailing encoded bytes
      * cannot fit exactly into 5-bit characters so the last character has a limited
      * alphabet where the final bits are zero. This asserts that illegal final
@@ -473,6 +487,26 @@ class Base32Test {
         final byte[] encoded = base32.encode(data);
         assertEquals("00======", new String(encoded, StandardCharsets.US_ASCII));
         assertArrayEquals(data, base32.decode(encoded));
+    }
+
+    @ParameterizedTest
+    @EnumSource(CodecPolicy.class)
+    void testBuilderSetHexDecodeTableRestoresStandardAlphabet(final CodecPolicy policy) {
+        final Base32.Builder builder = Base32.builder().setDecodingPolicy(policy);
+        assertAlphabet(builder.setHexEncodeTable(true).get(), BASE32HEX_TEST_CASES);
+        final Base32 standard = builder.setHexDecodeTable(false).get();
+        assertAlphabet(standard, BASE32_TEST_CASES);
+        assertFalse(standard.isInAlphabet((byte) '0'));
+    }
+
+    @ParameterizedTest
+    @EnumSource(CodecPolicy.class)
+    void testBuilderSetHexEncodeTableRestoresStandardAlphabet(final CodecPolicy policy) {
+        final Base32.Builder builder = Base32.builder().setDecodingPolicy(policy);
+        assertAlphabet(builder.setHexDecodeTable(true).get(), BASE32HEX_TEST_CASES);
+        final Base32 standard = builder.setHexEncodeTable(false).get();
+        assertAlphabet(standard, BASE32_TEST_CASES);
+        assertFalse(standard.isInAlphabet((byte) '0'));
     }
 
     @Test
