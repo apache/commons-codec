@@ -246,6 +246,20 @@ class BaseNCodecTest {
         return Stream.of(Arguments.of("Base32", Base32.builder(), "AA~~~~~~!\n"), Arguments.of("Base64", Base64.builder(), "AA~~!\n"));
     }
 
+    /**
+     * Supplies two-line encodings of {@code foobar!} with a custom separator after both the full line and the final padded block.
+     *
+     * @return The codec name, decoding policy, builder, and expected encoding.
+     */
+    static Stream<Arguments> lineSeparatorPolicies() {
+        final Stream.Builder<Arguments> cases = Stream.builder();
+        for (final CodecPolicy policy : CodecPolicy.values()) {
+            cases.add(Arguments.of("Base32", policy, Base32.builder(), "MZXW6YTB!?OIQQ====!?"));
+            cases.add(Arguments.of("Base64", policy, Base64.builder(), "Zm9vYmFy!?IQ==!?"));
+        }
+        return cases.build();
+    }
+
     static Stream<Arguments> separatorAndPaddingBuilders() {
         final byte[] custom32 = Base32.builder().getEncodeTable().clone();
         custom32[0] = (byte) 0xff;
@@ -367,6 +381,42 @@ class BaseNCodecTest {
             final BaseNCodec valid = builder.get();
             assertEquals(expected, valid.encodeToString(new byte[] { 0 }));
             assertArrayEquals(new byte[] { 0 }, valid.decode(expected));
+        }
+    }
+
+    @ParameterizedTest(name = "{0} {1}")
+    @MethodSource("lineSeparatorPolicies")
+    void testBuilderLineSeparatorDefensiveCopy(final String name, final CodecPolicy policy, final AbstractBuilder<? extends BaseNCodec, ?> builder,
+            final String expected) {
+        final byte[] data = StringUtils.getBytesUtf8("foobar!");
+        final byte[] separator = { '!', '?' };
+        builder.setDecodingPolicy(policy).setLineLength(8).setLineSeparator(separator);
+        separator[0] = '#';
+        final BaseNCodec original = builder.get();
+        separator[1] = '$';
+        assertEquals(expected, original.encodeToString(data));
+        assertArrayEquals(data, original.decode(expected));
+    }
+
+    @ParameterizedTest(name = "{0} {1}")
+    @MethodSource("lineSeparatorPolicies")
+    void testBuilderLineSeparatorNullRestoresDefault(final String name, final CodecPolicy policy, final AbstractBuilder<? extends BaseNCodec, ?> builder,
+            final String expected) {
+        final byte[] data = StringUtils.getBytesUtf8("foobar!");
+        final BaseNCodec original = builder.setDecodingPolicy(policy).setLineLength(8).setLineSeparator((byte) '!', (byte) '?').get();
+        assertSame(builder, builder.setLineSeparator(null));
+        final BaseNCodec reset = builder.get();
+        final String crlf = expected.replace("!?", "\r\n");
+        assertEquals(crlf, reset.encodeToString(data));
+        assertArrayEquals(data, reset.decode(crlf));
+        assertEquals(expected, original.encodeToString(data));
+        assertArrayEquals(data, original.decode(expected));
+        if (policy == CodecPolicy.STRICT) {
+            assertThrows(IllegalArgumentException.class, () -> reset.decode(expected));
+            assertThrows(IllegalArgumentException.class, () -> original.decode(crlf));
+        } else {
+            assertArrayEquals(data, reset.decode(expected));
+            assertArrayEquals(data, original.decode(crlf));
         }
     }
 
