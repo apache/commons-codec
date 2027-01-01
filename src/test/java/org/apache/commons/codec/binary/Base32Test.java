@@ -31,12 +31,14 @@ import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.Locale;
 import java.util.stream.IntStream;
+import java.util.stream.Stream;
 
 import org.apache.commons.codec.CodecPolicy;
 import org.apache.commons.codec.DecoderException;
 import org.apache.commons.lang3.ArrayUtils;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -226,6 +228,23 @@ class Base32Test {
                 assertArrayEquals(encoded, codec.encode(decoded));
             }
         }
+    }
+
+    /**
+     * Supplies all 32 digits of each built-in alphabet under both decoding policies.
+     *
+     * @return The decoding policy, Hex selection, canonical digit, and five-bit value.
+     */
+    static Stream<Arguments> lowercaseDigitCases() {
+        final String hexAlphabet = "0123456789ABCDEFGHIJKLMNOPQRSTUV";
+        final Stream.Builder<Arguments> cases = Stream.builder();
+        for (final CodecPolicy policy : CodecPolicy.values()) {
+            for (int value = 0; value < 32; value++) {
+                cases.add(Arguments.of(policy, false, Base32TestData.BASE32_ALPHABET.charAt(value), value));
+                cases.add(Arguments.of(policy, true, hexAlphabet.charAt(value), value));
+            }
+        }
+        return cases.build();
     }
 
     static IntStream rangeProvider() {
@@ -606,6 +625,24 @@ class Base32Test {
                 assertEquals(capacity, context.buffer.length, "Decoded length " + length);
             }
             assertArrayEquals(data, Arrays.copyOf(context.buffer, context.pos));
+        }
+    }
+
+    @ParameterizedTest(name = "{0}, useHex={1}, digit={2}, value={3}")
+    @MethodSource("lowercaseDigitCases")
+    void testDecodeLowercaseDigit(final CodecPolicy policy, final boolean useHex, final char digit, final int value) {
+        final Base32 codec = Base32.builder().setHexEncodeTable(useHex).setDecodingPolicy(policy).get();
+        // Keep the second digit canonical and zero so only the first digit contributes to the decoded byte.
+        final String suffix = useHex ? "0======" : "A======";
+        final byte[] expected = { (byte) (value << 3) };
+        assertArrayEquals(expected, codec.decode(digit + suffix));
+        if (Character.isLetter(digit)) {
+            final String lowercase = Character.toLowerCase(digit) + suffix;
+            if (policy == CodecPolicy.STRICT) {
+                assertThrows(IllegalArgumentException.class, () -> codec.decode(lowercase));
+            } else {
+                assertArrayEquals(expected, codec.decode(lowercase));
+            }
         }
     }
 
