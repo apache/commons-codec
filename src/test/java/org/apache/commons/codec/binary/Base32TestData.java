@@ -29,10 +29,35 @@ import org.junit.jupiter.params.provider.Arguments;
  */
 public class Base32TestData {
 
+    /** Standard Base32 digits in order of their five-bit values. */
+    static final String BASE32_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+
     static final String STRING_FIXTURE = "Hello World";
 
     static final String BASE32_FIXTURE = "JBSWY3DPEBLW64TMMQ======\r\n";
 //  static final String BASE32HEX_FIXTURE = "91IMOR3F41BMUSJCCG======";
+
+    /**
+     * Varies the final digit of a partial block, keeping only cases with nonzero discarded bits.
+     *
+     * @param cases The cases to populate.
+     * @param prefix The digits before the final digit.
+     * @param discardedBits The number of low bits to discard from the final digit.
+     * @param decodedWithA The expected bytes when the final digit is {@code A} (zero).
+     */
+    private static void addInvalidTrailingBits(final Stream.Builder<Arguments> cases, final String prefix, final int discardedBits, final byte[] decodedWithA) {
+        final int mask = (1 << discardedBits) - 1;
+        final String padding = "========".substring(prefix.length() + 1);
+        for (int digit = 0; digit < BASE32_ALPHABET.length(); digit++) {
+            if ((digit & mask) != 0) {
+                final String encoded = prefix + BASE32_ALPHABET.charAt(digit);
+                final byte[] expected = decodedWithA.clone();
+                expected[expected.length - 1] |= digit >> discardedBits;
+                cases.add(Arguments.of(encoded, expected));
+                cases.add(Arguments.of(encoded + padding, expected));
+            }
+        }
+    }
 
     /**
      * Supplies the encoding of {@code f} with a high-bit padding byte, both alone and followed by the unpadded encoding of {@code fooba}.
@@ -62,6 +87,24 @@ public class Base32TestData {
                 Arguments.of(Named.of("Short nonfinal line", "JBSWY3DP!?EBLW64TM!?MQ======!?"), 16, "!?"),
                 Arguments.of(Named.of("Wrong second separator byte", "JBSWY3DPEBLW64TM!!MQ======!?"), 16, "!?"),
                 Arguments.of(Named.of("Incomplete final separator", "JBSWY3DPEBLW64TM!?MQ======!"), 16, "!?"));
+    }
+
+    /**
+     * Supplies every invalid final digit for blocks of two, four, five, and seven digits, terminated by padding or EOF.
+     *
+     * @return The encoded input and the exact bytes retained by lenient decoding.
+     */
+    static Stream<Arguments> invalidTrailingBitsCases() {
+        final Stream.Builder<Arguments> cases = Stream.builder();
+        addInvalidTrailingBits(cases, "M", 2, new byte[] { 0x60 });
+        addInvalidTrailingBits(cases, "MZX", 4, new byte[] { 'f', 'n' });
+        addInvalidTrailingBits(cases, "MZXW", 1, new byte[] { 'f', 'o', 0x60 });
+        addInvalidTrailingBits(cases, "MZXW6Y", 3, new byte[] { 'f', 'o', 'o', 0x60 });
+        cases.add(Arguments.of("AB======", new byte[] { 0 }));
+        cases.add(Arguments.of("77======", new byte[] { (byte) 0xff }));
+        cases.add(Arguments.of("MZXW6YTBOC", StringUtils.getBytesUsAscii("foobap")));
+        cases.add(Arguments.of("MZXW6YTBOC======", StringUtils.getBytesUsAscii("foobap")));
+        return cases.build();
     }
 
     /**

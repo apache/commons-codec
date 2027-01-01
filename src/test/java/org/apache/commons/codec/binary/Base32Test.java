@@ -101,13 +101,7 @@ class Base32Test {
      * Copy of the standard base-32 encoding table. Used to test decoding the final
      * character of encoded bytes.
      */
-    // @formatter:off
-    private static final byte[] ENCODE_TABLE = {
-            'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M',
-            'N', 'O', 'P', 'Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z',
-            '2', '3', '4', '5', '6', '7'
-    };
-    // @formatter:on
+    private static final byte[] ENCODE_TABLE = StringUtils.getBytesUsAscii(Base32TestData.BASE32_ALPHABET);
 
     private static final Object[][] BASE32_BINARY_TEST_CASES;
 
@@ -809,6 +803,12 @@ class Base32Test {
         assertEquals(length == 0 ? BaseNCodec.EOF : allInOne.length, codec.readResults(singly, 0, singly.length, context));
         assertArrayEquals(allInOne, singly);
         assertEquals(BaseNCodec.EOF, codec.readResults(singly, 0, singly.length, context));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("org.apache.commons.codec.binary.Base32TestData#invalidTrailingBitsCases")
+    void testLenientDecodingWithInvalidTrailingBits(final String encoded, final byte[] expected) {
+        assertArrayEquals(expected, new Base32().decode(encoded));
     }
 
     @ParameterizedTest(name = "{0}")

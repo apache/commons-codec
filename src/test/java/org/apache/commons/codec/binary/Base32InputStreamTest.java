@@ -573,6 +573,14 @@ class Base32InputStreamTest {
     }
 
     @ParameterizedTest(name = "{0}")
+    @MethodSource("org.apache.commons.codec.binary.Base32TestData#invalidTrailingBitsCases")
+    void testLenientDecodingWithInvalidTrailingBits(final String encoded, final byte[] expected) throws IOException {
+        try (Base32InputStream in = new Base32InputStream(oneByteAtATime(StringUtils.getBytesUsAscii(encoded)))) {
+            assertSingleByteReads(expected, in);
+        }
+    }
+
+    @ParameterizedTest(name = "{0}")
     @MethodSource("org.apache.commons.codec.binary.Base32TestData#invalidTrailingDigitCountCases")
     void testInvalidTrailingDigitCount(final String encoded, final String expected, final Base32.Builder builder) throws IOException {
         final byte[] input = StringUtils.getBytesUsAscii(encoded);

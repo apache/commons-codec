@@ -335,6 +335,18 @@ class Base32OutputStreamTest extends AbstractBaseNOutputStreamTest {
     }
 
     @ParameterizedTest(name = "{0}")
+    @MethodSource("org.apache.commons.codec.binary.Base32TestData#invalidTrailingBitsCases")
+    void testLenientDecodingWithInvalidTrailingBits(final String encoded, final byte[] expected) throws IOException {
+        final ByteArrayOutputStream sink = new ByteArrayOutputStream();
+        try (Base32OutputStream out = Base32OutputStream.builder().setOutputStream(sink).setEncode(false).get()) {
+            for (final byte value : StringUtils.getBytesUsAscii(encoded)) {
+                out.write(value);
+            }
+        }
+        assertArrayEquals(expected, sink.toByteArray());
+    }
+
+    @ParameterizedTest(name = "{0}")
     @MethodSource("org.apache.commons.codec.binary.Base32TestData#invalidTrailingDigitCountCases")
     void testInvalidTrailingDigitCount(final String encoded, final String expected, final Base32.Builder builder) throws IOException {
         final byte[] input = StringUtils.getBytesUsAscii(encoded);
