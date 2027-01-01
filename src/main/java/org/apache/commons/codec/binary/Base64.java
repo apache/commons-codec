@@ -259,6 +259,13 @@ public class Base64 extends BaseNCodec {
             setUnencodedBlockSize(BYTES_PER_UNENCODED_BLOCK);
         }
 
+        /**
+         * Builds a Base64 codec with the current settings.
+         *
+         * @return A new Base64 codec.
+         * @throws IllegalArgumentException Thrown if the padding byte is in the encoding alphabet or the separator contains padding or a digit in either table.
+         *                                  The separator is checked even when chunking is disabled.
+         */
         @Override
         public Base64 get() {
             return new Base64(this);
@@ -516,15 +523,6 @@ public class Base64 extends BaseNCodec {
             decodeTable[encodedByte] = (byte) i;
         }
         return decodeTable;
-    }
-
-    private static boolean contains(final byte[] bytes, final byte value) {
-        for (final byte element : bytes) {
-            if (element == value) {
-                return true;
-            }
-        }
-        return false;
     }
 
     /**
@@ -1073,15 +1071,14 @@ public class Base64 extends BaseNCodec {
 
     private Base64(final Builder builder) {
         super(builder);
-        final byte[] encTable = builder.getEncodeTable();
-        if (encTable.length != STANDARD_ENCODE_TABLE.length) {
+        if (encodeTable.length != STANDARD_ENCODE_TABLE.length) {
             throw new IllegalArgumentException("encodeTable must have exactly 64 entries.");
         }
-        if (contains(encTable, pad)) {
+        if (isInEncodeTable(pad)) {
             throw new IllegalArgumentException("encodeTable must not contain the padding byte.");
         }
-        this.isStandardEncodeTable = Arrays.equals(encTable, STANDARD_ENCODE_TABLE);
-        this.isUrlSafe = Arrays.equals(encTable, URL_SAFE_ENCODE_TABLE);
+        this.isStandardEncodeTable = Arrays.equals(encodeTable, STANDARD_ENCODE_TABLE);
+        this.isUrlSafe = Arrays.equals(encodeTable, URL_SAFE_ENCODE_TABLE);
         // TODO could be simplified if there is no requirement to reject invalid line sep when length <=0
         // @see test case Base64Test.testConstructors()
         if (builder.getLineSeparator().length > 0) {
@@ -1139,8 +1136,8 @@ public class Base64 extends BaseNCodec {
      *
      * @param lineLength    Each line of encoded data will be at most of the given length (rounded down to the nearest multiple of 4). If lineLength &lt;= 0,
      *                      then the output will not be divided into lines (chunks). Ignored when decoding leniently.
-     * @param lineSeparator Each line of encoded data will end with this sequence of bytes.
-     * @throws IllegalArgumentException Thrown when the provided lineSeparator included some base64 characters.
+     * @param lineSeparator The bytes ending each line. A null or empty array disables chunking.
+     * @throws IllegalArgumentException Thrown if the separator contains padding or a digit from either the standard or URL-safe alphabet.
      * @since 1.4
      * @deprecated Use {@link #builder()} and {@link Builder}.
      */
@@ -1158,9 +1155,9 @@ public class Base64 extends BaseNCodec {
      *
      * @param lineLength    Each line of encoded data will be at most of the given length (rounded down to the nearest multiple of 4). If lineLength &lt;= 0,
      *                      then the output will not be divided into lines (chunks). Ignored when decoding leniently.
-     * @param lineSeparator Each line of encoded data will end with this sequence of bytes.
+     * @param lineSeparator The bytes ending each line. A null or empty array disables chunking.
      * @param urlSafe       If {@code true}, use the URL-safe alphabet with {@code -} and {@code _} in place of {@code +} and {@code /}.
-     * @throws IllegalArgumentException Thrown when the {@code lineSeparator} contains Base64 characters.
+     * @throws IllegalArgumentException Thrown if the separator contains padding or a digit from either the standard or URL-safe alphabet.
      * @since 1.4
      * @deprecated Use {@link #builder()} and {@link Builder}.
      */
@@ -1180,10 +1177,10 @@ public class Base64 extends BaseNCodec {
      *
      * @param lineLength     Each line of encoded data will be at most of the given length (rounded down to the nearest multiple of 4). If lineLength &lt;= 0,
      *                       then the output will not be divided into lines (chunks). Ignored when decoding leniently.
-     * @param lineSeparator  Each line of encoded data will end with this sequence of bytes.
+     * @param lineSeparator  The bytes ending each line. A null array selects CRLF and an empty array disables chunking.
      * @param urlSafe        If {@code true}, use the URL-safe alphabet with {@code -} and {@code _} in place of {@code +} and {@code /}.
      * @param decodingPolicy The decoding policy.
-     * @throws IllegalArgumentException Thrown when the {@code lineSeparator} contains Base64 characters.
+     * @throws IllegalArgumentException Thrown if the separator contains padding or a digit from either the standard or URL-safe alphabet.
      * @since 1.15
      * @deprecated Use {@link #builder()} and {@link Builder}.
      */

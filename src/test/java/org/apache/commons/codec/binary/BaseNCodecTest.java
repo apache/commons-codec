@@ -18,6 +18,7 @@
 package org.apache.commons.codec.binary;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -29,6 +30,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.util.Arrays;
+import java.util.BitSet;
+import java.util.function.Supplier;
 import java.util.stream.Stream;
 
 import org.apache.commons.codec.CodecPolicy;
@@ -42,6 +45,49 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 class BaseNCodecTest {
+
+    /**
+     * Adds a fresh builder for each decoding policy with the original, empty, and sparse decode tables.
+     *
+     * @param cases The cases to extend.
+     * @param name The encoding alphabet.
+     * @param factory Creates a builder for this alphabet.
+     */
+    private static void addSeparatorAndPaddingCases(final Stream.Builder<Arguments> cases, final String name, final Supplier<AbstractBuilder<?, ?>> factory) {
+        final byte[] sparse = new byte[256];
+        Arrays.fill(sparse, (byte) -1);
+        sparse['#'] = 1;
+        sparse[254] = 0;
+        for (final CodecPolicy policy : CodecPolicy.values()) {
+            final String label = name + " " + policy;
+            cases.add(Arguments.of(label, factory.get().setDecodingPolicy(policy)));
+            cases.add(Arguments.of(label + " empty", factory.get().setDecodingPolicy(policy).setDecodeTable(new byte[0])));
+            cases.add(Arguments.of(label + " sparse", factory.get().setDecodingPolicy(policy).setDecodeTable(sparse)));
+        }
+    }
+
+    /**
+     * Collects the expected digit bytes directly from the tables, independently of the codec's membership checks.
+     *
+     * @param builder The codec builder.
+     * @param includeDecodeTable Whether to include bytes mapped only by the decode table.
+     * @return The unsigned byte values reserved for digits.
+     */
+    private static BitSet alphabetBytes(final AbstractBuilder<?, ?> builder, final boolean includeDecodeTable) {
+        final BitSet digits = new BitSet(256);
+        for (final byte value : builder.getEncodeTable()) {
+            digits.set(value & 0xff);
+        }
+        if (includeDecodeTable) {
+            final byte[] table = builder.getDecodeTable();
+            for (int i = 0; i < table.length; i++) {
+                if (table[i] >= 0) {
+                    digits.set(i);
+                }
+            }
+        }
+        return digits;
+    }
 
     private static void assertEnsureBufferSizeExpandsToMaxBufferSize(final boolean exceedMaxBufferSize) {
         // This test is memory hungry.
@@ -102,6 +148,27 @@ class BaseNCodecTest {
         assumeTrue(bytes != null, "Cannot allocate array of size: " + size);
     }
 
+    /**
+     * Supplies encoding digits that the configured decode table does not recognize.
+     *
+     * @return The codec name, builder, and unmapped encoding digit.
+     */
+    static Stream<Arguments> buildersWithUnmappedDigits() {
+        final byte[] decode32 = Base32.builder().getDecodeTable().clone();
+        decode32['A'] = -1;
+        final byte[] custom32 = Base32.builder().getEncodeTable().clone();
+        final byte[] custom64 = Base64.builder().getEncodeTable().clone();
+        custom32[31] = (byte) 0xff;
+        custom64[63] = (byte) 0x80;
+        return Stream.of(
+                Arguments.of("Base32", Base32.builder().setDecodeTable(decode32), (byte) 'A'),
+                Arguments.of("Base32 Hex", Base32.builder().setHexEncodeTable(true).setDecodeTable(new byte[0]), (byte) '0'),
+                Arguments.of("Base32 custom", Base32.builder().setEncodeTable(custom32).setDecodeTable(new byte[0]), (byte) 0xff),
+                Arguments.of("Base64", Base64.builder().setDecodeTableFormat(Base64.DecodeTableFormat.URL_SAFE), (byte) '+'),
+                Arguments.of("Base64 URL", Base64.builder().setUrlSafe(true).setDecodeTableFormat(Base64.DecodeTableFormat.STANDARD), (byte) '-'),
+                Arguments.of("Base64 custom", Base64.builder().setEncodeTable(custom64).setDecodeTable(new byte[0]), (byte) 0x80));
+    }
+
     static Stream<Arguments> decodeTableBuilders() {
         return Stream.of(Arguments.of(16, Base16.builder()), Arguments.of(32, Base32.builder()), Arguments.of(45, Base45.builder()),
                 Arguments.of(58, Base58.builder()), Arguments.of(64, Base64.builder()));
@@ -158,6 +225,33 @@ class BaseNCodecTest {
         return Runtime.getRuntime().maxMemory() - allocatedMemory;
     }
 
+    static Stream<Arguments> lineSeparatorBuilders() {
+        return Stream.of(Arguments.of("Base32", Base32.builder(), "AA~~~~~~!\n"), Arguments.of("Base64", Base64.builder(), "AA~~!\n"));
+    }
+
+    static Stream<Arguments> separatorAndPaddingBuilders() {
+        final byte[] custom32 = Base32.builder().getEncodeTable().clone();
+        custom32[0] = (byte) 0xff;
+        custom32[31] = 0;
+        final byte[] custom64 = Base64.builder().getEncodeTable().clone();
+        custom64[0] = (byte) 0x80;
+        custom64[63] = 0;
+        final Stream.Builder<Arguments> cases = Stream.builder();
+        addSeparatorAndPaddingCases(cases, "Base32", Base32::builder);
+        addSeparatorAndPaddingCases(cases, "Base32 Hex", () -> Base32.builder().setHexEncodeTable(true));
+        addSeparatorAndPaddingCases(cases, "Base32 custom", () -> Base32.builder().setEncodeTable(custom32));
+        addSeparatorAndPaddingCases(cases, "Base64", Base64::builder);
+        addSeparatorAndPaddingCases(cases, "Base64 URL", () -> Base64.builder().setUrlSafe(true));
+        addSeparatorAndPaddingCases(cases, "Base64 custom", () -> Base64.builder().setEncodeTable(custom64));
+        for (final CodecPolicy policy : CodecPolicy.values()) {
+            final Base64.Builder standard = Base64.builder().setDecodeTableFormat(Base64.DecodeTableFormat.URL_SAFE);
+            final Base64.Builder urlSafe = Base64.builder().setUrlSafe(true).setDecodeTableFormat(Base64.DecodeTableFormat.STANDARD);
+            cases.add(Arguments.of("Base64 with URL decoding " + policy, standard.setDecodingPolicy(policy)));
+            cases.add(Arguments.of("Base64 URL with standard decoding " + policy, urlSafe.setDecodingPolicy(policy)));
+        }
+        return cases.build();
+    }
+
     BaseNCodec codec;
 
     @BeforeEach
@@ -181,6 +275,118 @@ class BaseNCodecTest {
     @Test
     void testBaseNCodec() {
         assertNotNull(codec);
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("lineSeparatorBuilders")
+    void testBuilderAlphabetChangeRestoresValidConfiguration(final String name, final AbstractBuilder<? extends BaseNCodec, ?> builder, final String expected) {
+        final byte[] data = { 0 };
+        builder.setLineLength(8).setLineSeparator((byte) '!', (byte) '\n').setPadding((byte) '~');
+        final BaseNCodec original = builder.get();
+        final byte[] alphabet = builder.getEncodeTable().clone();
+        alphabet[0] = '!';
+        alphabet[1] = '~';
+        builder.setDecodeTable(new byte[0]).setLineSeparator((byte) 'A');
+        assertThrows(IllegalArgumentException.class, builder::get);
+        builder.setLineSeparator((byte) '\n').setPadding((byte) 'B');
+        assertThrows(IllegalArgumentException.class, builder::get);
+        builder.setLineSeparator((byte) 'A').setEncodeTable(alphabet);
+        final BaseNCodec updated = builder.get();
+        // Base64 retains the padding byte but omits padding with a custom encoding alphabet.
+        assertEquals((byte) 'B', updated.pad);
+        final String encoded = builder instanceof Base32.Builder ? "!!BBBBBBA" : "!!A";
+        assertEquals(encoded, updated.encodeToString(data));
+        assertArrayEquals(data, updated.decode(encoded));
+        assertEquals(expected, original.encodeToString(data));
+        assertArrayEquals(data, original.decode(expected));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("separatorAndPaddingBuilders")
+    void testBuilderLineSeparatorAllBytes(final String name, final AbstractBuilder<?, ?> builder) {
+        final BitSet reserved = alphabetBytes(builder, true);
+        reserved.set('=');
+        for (final int length : new int[] { 0, 1, 8 }) {
+            builder.setLineLength(length);
+            final boolean validates = length > 0 || builder instanceof Base64.Builder;
+            for (int value = 0; value < 256; value++) {
+                final String message = "Line length " + length + ", separator byte " + value;
+                builder.setLineSeparator((byte) '!', (byte) value, (byte) '!');
+                if (validates && reserved.get(value)) {
+                    assertThrows(IllegalArgumentException.class, builder::get, message);
+                } else {
+                    assertDoesNotThrow(builder::get, message);
+                }
+            }
+        }
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("lineSeparatorBuilders")
+    void testBuilderLineSeparatorChecksDecodeTableAndPadding(final String name, final AbstractBuilder<? extends BaseNCodec, ?> builder, final String expected) {
+        final byte[] table = builder.getDecodeTable().clone();
+        table['#'] = 0;
+        builder.setDecodeTable(table).setPadding((byte) '~').setLineLength(8);
+        for (final CodecPolicy policy : CodecPolicy.values()) {
+            builder.setDecodingPolicy(policy).setLineSeparator((byte) '#');
+            assertThrows(IllegalArgumentException.class, builder::get);
+            builder.setLineSeparator((byte) '~');
+            assertThrows(IllegalArgumentException.class, builder::get);
+            builder.setLineSeparator((byte) '!', (byte) '\n');
+            final BaseNCodec valid = builder.get();
+            assertEquals(expected, valid.encodeToString(new byte[] { 0 }));
+            assertArrayEquals(new byte[] { 0 }, valid.decode(expected));
+        }
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("buildersWithUnmappedDigits")
+    void testBuilderLineSeparatorRejectsUnmappedDigit(final String name, final AbstractBuilder<? extends BaseNCodec, ?> builder, final byte digit) {
+        builder.setLineLength(8);
+        assertFalse(builder.get().isInAlphabet(digit));
+        builder.setLineSeparator((byte) '!', digit);
+        for (final CodecPolicy policy : CodecPolicy.values()) {
+            builder.setDecodingPolicy(policy);
+            assertThrows(IllegalArgumentException.class, builder::get, policy.name());
+        }
+    }
+
+    @Test
+    void testBuilderLineSeparatorWithoutChunking() {
+        final Base32.Builder base32 = Base32.builder().setDecodeTable(new byte[0]).setLineSeparator((byte) 'A');
+        assertEquals("AA======", base32.get().encodeToString(new byte[] { 0 }));
+        assertThrows(IllegalArgumentException.class, () -> base32.setLineLength(1).get());
+        final Base64.Builder base64 = Base64.builder().setDecodeTable(new byte[0]).setLineSeparator((byte) 'A');
+        assertThrows(IllegalArgumentException.class, base64::get);
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("separatorAndPaddingBuilders")
+    void testBuilderPaddingAllBytes(final String name, final AbstractBuilder<?, ?> builder) {
+        final boolean base32 = builder instanceof Base32.Builder;
+        final BitSet reserved = alphabetBytes(builder, base32);
+        // Test CR and LF as padding bytes without a conflict with the default separator.
+        builder.setLineSeparator(new byte[0]);
+        for (int value = 0; value < 256; value++) {
+            final String message = "Padding byte " + value;
+            builder.setPadding((byte) value);
+            if (reserved.get(value) || base32 && Character.isWhitespace(value)) {
+                assertThrows(IllegalArgumentException.class, builder::get, message);
+            } else {
+                assertDoesNotThrow(builder::get, message);
+            }
+        }
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("buildersWithUnmappedDigits")
+    void testBuilderPaddingRejectsUnmappedDigit(final String name, final AbstractBuilder<? extends BaseNCodec, ?> builder, final byte digit) {
+        assertFalse(builder.get().isInAlphabet(digit));
+        builder.setPadding(digit);
+        for (final CodecPolicy policy : CodecPolicy.values()) {
+            builder.setDecodingPolicy(policy);
+            assertThrows(IllegalArgumentException.class, builder::get, policy.name());
+        }
     }
 
     @ParameterizedTest(name = "Base{0}")

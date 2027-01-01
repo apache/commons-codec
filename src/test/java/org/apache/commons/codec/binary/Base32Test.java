@@ -35,6 +35,7 @@ import org.apache.commons.codec.DecoderException;
 import org.apache.commons.lang3.ArrayUtils;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 
 /**
@@ -439,6 +440,18 @@ class Base32Test {
         assertNull(Base32.builder().setLineLength(0).setLineSeparator(null).get().getLineSeparator());
         assertArrayEquals(new byte[] { 1 }, Base32.builder().setLineLength(4).setLineSeparator((byte) 1).get().getLineSeparator());
         assertEquals("MZXXQ===", Base32.builder().setLineLength(4).get().encodeToString("fox".getBytes(CHARSET_UTF8)));
+    }
+
+    @ParameterizedTest
+    @EnumSource(CodecPolicy.class)
+    void testBuilderPaddingRejectsDecodeAliasAndWhitespace(final CodecPolicy policy) {
+        final Base32.Builder builder = Base32.builder().setDecodingPolicy(policy);
+        final byte[] table = builder.getDecodeTable().clone();
+        table['#'] = 0;
+        builder.setDecodeTable(table).setPadding((byte) '#');
+        assertThrows(IllegalArgumentException.class, builder::get);
+        builder.setPadding((byte) ' ');
+        assertThrows(IllegalArgumentException.class, builder::get);
     }
 
     @Test

@@ -270,16 +270,27 @@ public abstract class BaseNCodec implements BinaryEncoder, BinaryDecoder {
         /**
          * Sets the line separator.
          *
-         * @param lineSeparator The line separator, null resets to the default.
+         * <p>
+         * When building a {@link Base32} or {@link Base64} codec, the separator must exclude the padding byte, every byte in the encoding alphabet,
+         * and every byte mapped to a digit by the decode table. Base32 checks the separator only when the requested line length is positive.
+         * Base64 checks the separator even when chunking is disabled.
+         * </p>
+         *
+         * @param lineSeparator The line separator, copied before use, or {@code null} to restore the default.
          * @return {@code this} instance.
          */
         public B setLineSeparator(final byte... lineSeparator) {
-            this.lineSeparator = clone(lineSeparator , CHUNK_SEPARATOR);
+            this.lineSeparator = clone(lineSeparator, CHUNK_SEPARATOR);
             return asThis();
         }
 
         /**
          * Sets the padding byte.
+         *
+         * <p>
+         * {@link Base32} and {@link Base64} reject padding bytes in the encoding alphabet when the codec is built. Base32 also rejects whitespace
+         * and any byte mapped to a digit by the decode table.
+         * </p>
          *
          * @param padding The padding byte.
          * @return {@code this} instance.
@@ -816,17 +827,15 @@ public abstract class BaseNCodec implements BinaryEncoder, BinaryDecoder {
     }
 
     /**
-     * Tests a given byte array to see if it contains any characters within the alphabet or PAD.
+     * Tests whether a proposed line separator contains the padding byte, a byte in the encoding alphabet, or a byte mapped to a digit by the decode table.
      *
-     * Intended for use in checking line-ending arrays.
-     *
-     * @param arrayOctet byte array to test.
-     * @return {@code true} if any byte is a valid character in the alphabet or PAD; {@code false} otherwise.
+     * @param arrayOctet The bytes to test, or {@code null}.
+     * @return {@code true} if any byte conflicts with the alphabet or padding, {@code false} otherwise.
      */
     protected boolean containsAlphabetOrPad(final byte[] arrayOctet) {
         if (arrayOctet != null) {
             for (final byte element : arrayOctet) {
-                if (pad == element || isInAlphabet(element)) {
+                if (pad == element || isInAlphabet(element) || isInEncodeTable(element)) {
                     return true;
                 }
             }
@@ -1113,10 +1122,10 @@ public abstract class BaseNCodec implements BinaryEncoder, BinaryDecoder {
     }
 
     /**
-     * Tests whether or not the {@code octet} is in the current alphabet. Does not allow whitespace or pad.
+     * Tests whether the decode table maps a byte to a digit.
      *
      * @param value The value to test.
-     * @return {@code true} if the value is defined in the current alphabet, {@code false} otherwise.
+     * @return {@code true} if the byte maps to a digit, {@code false} otherwise.
      */
     protected abstract boolean isInAlphabet(byte value);
 
@@ -1145,6 +1154,24 @@ public abstract class BaseNCodec implements BinaryEncoder, BinaryDecoder {
      */
     public boolean isInAlphabet(final String basen) {
         return isInAlphabet(StringUtils.getBytesUtf8(basen), true);
+    }
+
+    /**
+     * Tests whether the encoder can emit a byte as a digit, independently of the decode table.
+     *
+     * @param value The byte to test.
+     * @return {@code true} if the encoding alphabet contains the byte, {@code false} otherwise.
+     */
+    final boolean isInEncodeTable(final byte value) {
+        // The deprecated constructors do not supply an encode table.
+        if (encodeTable != null) {
+            for (final byte element : encodeTable) {
+                if (element == value) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     /**

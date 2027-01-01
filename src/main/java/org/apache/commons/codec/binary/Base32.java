@@ -80,6 +80,13 @@ public class Base32 extends BaseNCodec {
             setUnencodedBlockSize(BYTES_PER_UNENCODED_BLOCK);
         }
 
+        /**
+         * Builds a Base32 codec with the current settings.
+         *
+         * @return A new Base32 codec.
+         * @throws IllegalArgumentException Thrown if the padding byte is whitespace or a digit in either table, or if the requested line length is
+         *                                  positive and the separator contains the padding byte or a digit in either table.
+         */
         @Override
         public Base32 get() {
             return new Base32(this);
@@ -362,7 +369,8 @@ public class Base32 extends BaseNCodec {
      *               <li>If false, then use <a href="https://datatracker.ietf.org/doc/html/rfc4648#section-6">RFC 4648 Section 6, Table 3: The Base 32
      *               Alphabet</a></li>
      *               </ul>
-     * @param padding byte used as padding byte.
+     * @param padding The padding byte.
+     * @throws IllegalArgumentException Thrown if the padding byte is whitespace, a Base32 digit, or a decoding alias.
      * @deprecated Use {@link #builder()} and {@link Builder}.
      */
     @Deprecated
@@ -385,7 +393,7 @@ public class Base32 extends BaseNCodec {
             this.encodeSize = BYTES_PER_ENCODED_BLOCK;
             this.lineSeparator = null;
         }
-        if (isInAlphabet(builder.getPadding()) || Character.isWhitespace(builder.getPadding())) {
+        if (isInAlphabet(pad) || isInEncodeTable(pad) || Character.isWhitespace(pad)) {
             throw new IllegalArgumentException("pad must not be in alphabet or whitespace");
         }
     }
@@ -396,7 +404,8 @@ public class Base32 extends BaseNCodec {
      * When encoding the line length is 0 (no chunking).
      * </p>
      *
-     * @param pad byte used as padding byte.
+     * @param pad The padding byte.
+     * @throws IllegalArgumentException Thrown if the padding byte is whitespace, a Base32 digit, or a decoding alias.
      * @deprecated Use {@link #builder()} and {@link Builder}.
      */
     @Deprecated
@@ -430,8 +439,8 @@ public class Base32 extends BaseNCodec {
      *
      * @param lineLength    Each line of encoded data will be at most of the given length (rounded down to the nearest multiple of 8). If lineLength &lt;= 0,
      *                      then the output will not be divided into lines (chunks). Ignored when decoding leniently.
-     * @param lineSeparator Each line of encoded data will end with this sequence of bytes.
-     * @throws IllegalArgumentException Thrown when the {@code lineSeparator} contains Base32 characters.
+     * @param lineSeparator The bytes ending each line. A null or empty array disables chunking.
+     * @throws IllegalArgumentException Thrown if the line length is positive and the separator contains a Base32 digit, a decoding alias, or padding.
      * @deprecated Use {@link #builder()} and {@link Builder}.
      */
     @Deprecated
@@ -450,7 +459,7 @@ public class Base32 extends BaseNCodec {
      *
      * @param lineLength    Each line of encoded data will be at most of the given length (rounded down to the nearest multiple of 8). If lineLength &lt;= 0,
      *                      then the output will not be divided into lines (chunks). Ignored when decoding leniently.
-     * @param lineSeparator Each line of encoded data will end with this sequence of bytes.
+     * @param lineSeparator The bytes ending each line. A null or empty array disables chunking.
      * @param useHex
      *               <ul>
      *               <li>If true, then use <a href="https://datatracker.ietf.org/doc/html/rfc4648#section-7">RFC 4648 Section 7, Table 4: Base 32 Encoding with
@@ -458,7 +467,7 @@ public class Base32 extends BaseNCodec {
      *               <li>If false, then use <a href="https://datatracker.ietf.org/doc/html/rfc4648#section-6">RFC 4648 Section 6, Table 3: The Base 32
      *               Alphabet</a></li>
      *               </ul>
-     * @throws IllegalArgumentException Thrown when the {@code lineSeparator} contains Base32 characters. Or the lineLength &gt; 0 and lineSeparator is null.
+     * @throws IllegalArgumentException Thrown if the line length is positive and the separator contains a Base32 digit, a decoding alias, or padding.
      * @deprecated Use {@link #builder()} and {@link Builder}.
      */
     @Deprecated
@@ -477,7 +486,7 @@ public class Base32 extends BaseNCodec {
      *
      * @param lineLength    Each line of encoded data will be at most of the given length (rounded down to the nearest multiple of 8). If lineLength &lt;= 0,
      *                      then the output will not be divided into lines (chunks). Ignored when decoding leniently.
-     * @param lineSeparator Each line of encoded data will end with this sequence of bytes.
+     * @param lineSeparator The bytes ending each line. A null or empty array disables chunking.
      * @param useHex
      *               <ul>
      *               <li>If true, then use <a href="https://datatracker.ietf.org/doc/html/rfc4648#section-7">RFC 4648 Section 7, Table 4: Base 32 Encoding with
@@ -485,8 +494,9 @@ public class Base32 extends BaseNCodec {
      *               <li>If false, then use <a href="https://datatracker.ietf.org/doc/html/rfc4648#section-6">RFC 4648 Section 6, Table 3: The Base 32
      *               Alphabet</a></li>
      *               </ul>
-     * @param padding       padding byte.
-     * @throws IllegalArgumentException Thrown when the {@code lineSeparator} contains Base32 characters. Or the lineLength &gt; 0 and lineSeparator is null.
+     * @param padding       The padding byte.
+     * @throws IllegalArgumentException Thrown if the padding byte is whitespace, a Base32 digit, or a decoding alias, or if the line length is positive
+     *                                  and the separator contains a Base32 digit, a decoding alias, or the padding byte.
      * @deprecated Use {@link #builder()} and {@link Builder}.
      */
     @Deprecated
@@ -505,7 +515,7 @@ public class Base32 extends BaseNCodec {
      *
      * @param lineLength     Each line of encoded data will be at most of the given length (rounded down to the nearest multiple of 8). If lineLength &lt;= 0,
      *                       then the output will not be divided into lines (chunks). Ignored when decoding leniently.
-     * @param lineSeparator  Each line of encoded data will end with this sequence of bytes.
+     * @param lineSeparator  The bytes ending each line. A null or empty array disables chunking.
      * @param useHex
      *               <ul>
      *               <li>If true, then use <a href="https://datatracker.ietf.org/doc/html/rfc4648#section-7">RFC 4648 Section 7, Table 4: Base 32 Encoding with
@@ -513,9 +523,10 @@ public class Base32 extends BaseNCodec {
      *               <li>If false, then use <a href="https://datatracker.ietf.org/doc/html/rfc4648#section-6">RFC 4648 Section 6, Table 3: The Base 32
      *               Alphabet</a></li>
      *               </ul>
-     * @param padding        padding byte.
+     * @param padding        The padding byte.
      * @param decodingPolicy The decoding policy.
-     * @throws IllegalArgumentException Thrown when the {@code lineSeparator} contains Base32 characters. Or the lineLength &gt; 0 and lineSeparator is null.
+     * @throws IllegalArgumentException Thrown if the padding byte is whitespace, a Base32 digit, or a decoding alias, or if the line length is positive
+     *                                  and the separator contains a Base32 digit, a decoding alias, or the padding byte.
      * @since 1.15
      * @deprecated Use {@link #builder()} and {@link Builder}.
      */
