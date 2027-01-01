@@ -31,6 +31,7 @@ import java.io.InputStream;
 
 import org.apache.commons.codec.CodecPolicy;
 import org.apache.commons.io.IOUtils;
+import org.apache.commons.lang3.ArrayUtils;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -454,38 +455,35 @@ class Base32InputStreamTest {
     }
 
     /**
-     * Tests skipping number of characters larger than the internal buffer.
+     * Tests skipping across multiple skip buffers and a refill of the encoded input.
      *
-     * @throws Throwable
-     *             Thrown for some failure scenarios.
+     * @throws IOException If a stream operation fails.
      */
     @Test
-    void testSkipBig() throws Throwable {
-        final InputStream ins = new ByteArrayInputStream(StringUtils.getBytesIso8859_1(ENCODED_FOO));
-        try (Base32InputStream b32stream = new Base32InputStream(ins)) {
-            assertEquals(3, b32stream.skip(1024));
-            // End of stream reached
-            assertEquals(-1, b32stream.read());
-            assertEquals(-1, b32stream.read());
+    void testSkipBig() throws IOException {
+        // The first 8192 encoded bytes yield 5120 decoded bytes. Skip one more byte into the final block.
+        final int skip = 5121;
+        final byte[] expected = { 'f', 'o', 'o' };
+        final byte[] encoded = new Base32().encode(ArrayUtils.addAll(new byte[skip], expected));
+        try (Base32InputStream in = Base32InputStream.builder().setByteArray(encoded).get()) {
+            assertEquals(skip, in.skip(skip));
+            assertSingleByteReads(expected, in);
         }
     }
 
     /**
-     * Tests skipping as a noop
+     * Tests that skipping zero bytes leaves all decoded bytes available to read.
      *
-     * @throws Throwable
-     *             Thrown for some failure scenarios.
+     * @throws IOException If a stream operation fails.
      */
     @Test
-    void testSkipNone() throws Throwable {
-        final InputStream ins = new ByteArrayInputStream(StringUtils.getBytesIso8859_1(ENCODED_FOO));
-        try (Base32InputStream b32stream = new Base32InputStream(ins)) {
-            final byte[] actualBytes = new byte[6];
-            assertEquals(0, b32stream.skip(0));
-            b32stream.read(actualBytes, 0, actualBytes.length);
-            assertArrayEquals(actualBytes, new byte[] { 102, 111, 111, 0, 0, 0 });
-            // End of stream reached
-            assertEquals(-1, b32stream.read());
+    void testSkipNone() throws IOException {
+        try (Base32InputStream in = Base32InputStream.builder().setByteArray(StringUtils.getBytesUsAscii(ENCODED_FOO)).get()) {
+            final byte[] actual = new byte[6];
+            assertEquals(0, in.skip(0));
+            assertEquals(3, in.read(actual, 0, actual.length));
+            assertArrayEquals(new byte[] { 'f', 'o', 'o', 0, 0, 0 }, actual);
+            assertEquals(-1, in.read());
         }
     }
 
