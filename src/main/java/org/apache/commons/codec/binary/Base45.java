@@ -447,10 +447,10 @@ public class Base45 extends BaseNCodec {
     }
 
     /**
-     * Tests whether or not the {@code value} is a valid Base45 alphabet character.
+     * Tests whether the configured decode table maps the given byte to a Base45 digit.
      *
-     * @param value The byte value to test.
-     * @return {@code true} if the byte corresponds to a character in the Base45 alphabet (RFC 9285); {@code false} otherwise.
+     * @param value The value to test.
+     * @return {@code true} if the byte maps to a Base45 digit, {@code false} otherwise.
      */
     @Override
     public boolean isInAlphabet(final byte value) {
@@ -459,14 +459,16 @@ public class Base45 extends BaseNCodec {
     }
 
     /**
-     * Tests a given byte array to see if it contains only valid characters within the alphabet. The method optionally treats whitespace as valid.
+     * Tests whether each byte maps to a Base45 digit or is allowed as whitespace.
+     *
      * <p>
-     * Unlike the {@link BaseNCodec} implementation, the pad character is <em>not</em> considered valid, because Base45 (RFC 9285) has no padding.
+     * Base45 uses no padding. Both this method and {@link #isInAlphabet(String)} accept {@code '='} only if the configured decode table maps it to a digit.
+     * The default alphabet includes the space character, so both flag values allow it.
      * </p>
      *
-     * @param arrayOctet         byte array to test.
-     * @param allowWhitespacePad if {@code true}, then whitespace is also allowed.
-     * @return {@code true} if all bytes are valid characters in the alphabet or if the byte array is empty; {@code false}, otherwise.
+     * @param arrayOctet         The bytes to test.
+     * @param allowWhitespacePad Whether to allow whitespace in addition to mapped digits.
+     * @return {@code true} if every byte is allowed or the array is empty, {@code false} otherwise.
      */
     @Override
     public boolean isInAlphabet(final byte[] arrayOctet, final boolean allowWhitespacePad) {

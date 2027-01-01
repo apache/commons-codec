@@ -89,6 +89,22 @@ class BaseNCodecTest {
         return digits;
     }
 
+    /**
+     * Checks both array modes and the corresponding UTF-8 string check.
+     *
+     * @param codec             The codec to test.
+     * @param input             The string to test.
+     * @param digitsOnly        The expected result with {@code allowWhitespacePad} set to {@code false}.
+     * @param withWhitespacePad The expected result with {@code allowWhitespacePad} set to {@code true}.
+     */
+    private static void assertAlphabetMembership(final BaseNCodec codec, final String input, final boolean digitsOnly, final boolean withWhitespacePad) {
+        final byte[] bytes = StringUtils.getBytesUtf8(input);
+        final String message = Arrays.toString(bytes);
+        assertEquals(digitsOnly, codec.isInAlphabet(bytes, false), message);
+        assertEquals(withWhitespacePad, codec.isInAlphabet(bytes, true), message);
+        assertEquals(withWhitespacePad, codec.isInAlphabet(input), message);
+    }
+
     private static void assertEnsureBufferSizeExpandsToMaxBufferSize(final boolean exceedMaxBufferSize) {
         // This test is memory hungry.
         // By default expansion will double the buffer size.
@@ -816,10 +832,81 @@ class BaseNCodecTest {
         assertTrue(codec.isInAlphabet(new byte[] { ' ' }, true));
     }
 
+    @ParameterizedTest(name = "Base{0}")
+    @MethodSource("decodeTableBuilders")
+    void testIsInAlphabetCustomDecodeTable(final int radix, final AbstractBuilder<? extends BaseNCodec, ?> builder) {
+        if (radix == 32) {
+            // Base32 rejects padding bytes mapped to a digit.
+            builder.setPadding((byte) '~');
+        }
+        final byte[] table = new byte[128];
+        Arrays.fill(table, (byte) -1);
+        table['='] = 0;
+        table['\t'] = 0;
+        final BaseNCodec custom = builder.setDecodeTable(table).get();
+        assertTrue(custom.isInAlphabet((byte) '='));
+        assertAlphabetMembership(custom, "=\t", true, true);
+        assertAlphabetMembership(custom, "A", false, false);
+    }
+
+    @ParameterizedTest(name = "Base{0}")
+    @MethodSource("decodeTableBuilders")
+    void testIsInAlphabetCustomPadding(final int radix, final AbstractBuilder<? extends BaseNCodec, ?> builder) {
+        if (radix == 45) {
+            assertThrows(UnsupportedOperationException.class, () -> builder.setPadding((byte) '~'));
+            assertAlphabetMembership(builder.get(), "AA~~", false, false);
+        } else {
+            final BaseNCodec custom = builder.setPadding((byte) '~').get();
+            assertAlphabetMembership(custom, "AA~~", false, true);
+            assertAlphabetMembership(custom, "AA==", false, false);
+            if (radix == 16 || radix == 58) {
+                assertThrows(IllegalArgumentException.class, () -> custom.decode("AA~~"));
+            }
+        }
+    }
+
+    @ParameterizedTest(name = "Base{0} {1}")
+    @MethodSource("decodeTablePolicies")
+    void testIsInAlphabetDecodingPolicy(final int radix, final CodecPolicy policy, final AbstractBuilder<? extends BaseNCodec, ?> builder, final int value) {
+        final BaseNCodec instance = builder.setDecodingPolicy(policy).get();
+        assertAlphabetMembership(instance, "", true, true);
+        assertAlphabetMembership(instance, "A==A", false, radix != 45);
+        assertAlphabetMembership(instance, "A A", radix == 45, true);
+        for (char ch = 0; ch < ' '; ch++) {
+            assertAlphabetMembership(instance, "A" + ch + "A", false, Character.isWhitespace(ch));
+        }
+        assertAlphabetMembership(instance, "A!A", false, false);
+        if (radix == 16 || radix == 58) {
+            assertThrows(IllegalArgumentException.class, () -> instance.decode("A==A"));
+        }
+
+        final byte[] data = { (byte) value };
+        final String input = "\t" + instance.encodeToString(data);
+        assertTrue(instance.isInAlphabet(input));
+        if (policy == CodecPolicy.LENIENT && (radix == 32 || radix == 64)) {
+            assertArrayEquals(data, instance.decode(input));
+        } else {
+            assertThrows(IllegalArgumentException.class, () -> instance.decode(input));
+        }
+    }
+
     @Test
     void testIsInAlphabetString() {
         assertTrue(codec.isInAlphabet("OK"));
         assertTrue(codec.isInAlphabet("O=K= \t\n\r"));
+    }
+
+    @ParameterizedTest(name = "Base{0}")
+    @MethodSource("decodeTableBuilders")
+    void testIsInAlphabetStringUtf8(final int radix, final AbstractBuilder<? extends BaseNCodec, ?> builder) {
+        final byte[] table = new byte[256];
+        Arrays.fill(table, (byte) -1);
+        table[0xc3] = 0;
+        table[0xa9] = 1;
+        final BaseNCodec custom = builder.setDecodeTable(table).get();
+        assertAlphabetMembership(custom, "\u00e9", true, true); // C3 A9
+        assertAlphabetMembership(custom, "\u00e8", false, false); // C3 A8
+        assertAlphabetMembership(custom, "\u00a9", false, false); // C2 A9
     }
 
     //    @Test

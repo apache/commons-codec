@@ -57,6 +57,11 @@ public class Base16 extends BaseNCodec {
      * </p>
      *
      * <p>
+     * The padding byte has no effect on decoding. {@link Base16#isInAlphabet(String)} and {@link Base16#isInAlphabet(byte[], boolean)} with
+     * {@code allowWhitespacePad} set to {@code true} still accept the configured padding byte.
+     * </p>
+     *
+     * <p>
      * Use {@link #setDecodeTable(byte[])} to customize decoding without changing the encode table. Each unsigned input byte indexes the table.
      * Values from 0 through 15 represent hexadecimal digits. A value of -1 or an index outside the table marks an invalid input byte.
      * Multiple input bytes may map to the same digit. An empty table rejects every input byte.

@@ -77,7 +77,8 @@ public class Base58 extends BaseNCodec {
      *
      * <p>
      * Base58 uses neither padding nor line separators. The inherited {@link #setPadding(byte)} and {@link #setLineSeparator(byte...)} settings have
-     * no effect on encoding or decoding.
+     * no effect on encoding or decoding. {@link Base58#isInAlphabet(String)} and {@link Base58#isInAlphabet(byte[], boolean)} with
+     * {@code allowWhitespacePad} set to {@code true} still accept the configured padding byte.
      * </p>
      */
     public static class Builder extends AbstractBuilder<Base58, Builder> {

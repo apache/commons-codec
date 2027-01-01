@@ -1122,7 +1122,11 @@ public abstract class BaseNCodec implements BinaryEncoder, BinaryDecoder {
     }
 
     /**
-     * Tests whether the decode table maps a byte to a digit.
+     * Tests whether the configured decode table maps a byte to a digit.
+     *
+     * <p>
+     * This includes aliases for a digit, even when strict decoding rejects them.
+     * </p>
      *
      * @param value The value to test.
      * @return {@code true} if the byte maps to a digit, {@code false} otherwise.
@@ -1130,11 +1134,23 @@ public abstract class BaseNCodec implements BinaryEncoder, BinaryDecoder {
     protected abstract boolean isInAlphabet(byte value);
 
     /**
-     * Tests a given byte array to see if it contains only valid characters within the alphabet. The method optionally treats whitespace and pad as valid.
+     * Tests whether each byte maps to a digit or is allowed by {@code allowWhitespacePad}.
      *
-     * @param arrayOctet byte array to test.
-     * @param allowWhitespacePad if {@code true}, then whitespace and PAD are also allowed.
-     * @return {@code true} if all bytes are valid characters in the alphabet or if the byte array is empty; {@code false}, otherwise.
+     * <p>
+     * With {@code allowWhitespacePad} set to {@code false}, every byte must map to a digit in the configured decode table. With {@code true}, this method
+     * also accepts {@link Character#isWhitespace(int) whitespace} and the configured padding byte in any position. {@link Base45} allows whitespace but
+     * makes no exception for padding.
+     * </p>
+     *
+     * <p>
+     * This check is independent of the decoding policy. A result of {@code true} does not guarantee that {@link #decode(byte[])} will accept the input.
+     * For example, a single hexadecimal digit belongs to the Base16 alphabet, but strict Base16 decoding requires an even number of digits.
+     * </p>
+     *
+     * @param arrayOctet         The bytes to test.
+     * @param allowWhitespacePad Whether to allow whitespace and padding in addition to mapped digits.
+     * @return {@code true} if every byte is allowed or the array is empty, {@code false} otherwise.
+     * @see #isInAlphabet(byte)
      */
     public boolean isInAlphabet(final byte[] arrayOctet, final boolean allowWhitespacePad) {
         for (final byte octet : arrayOctet) {
@@ -1146,11 +1162,15 @@ public abstract class BaseNCodec implements BinaryEncoder, BinaryDecoder {
     }
 
     /**
-     * Tests a given String to see if it contains only valid characters within the alphabet. The method treats whitespace and PAD as valid.
+     * Tests the UTF-8 bytes of a string using {@link #isInAlphabet(byte[], boolean)} with {@code allowWhitespacePad} set to {@code true}.
      *
-     * @param basen String to test.
-     * @return {@code true} if all characters in the String are valid characters in the alphabet or if the String is empty; {@code false}, otherwise.
-     * @see #isInAlphabet(byte[], boolean)
+     * <p>
+     * This check accepts whitespace and, except for {@link Base45}, the configured padding byte, regardless of the decoding policy.
+     * A result of {@code true} does not guarantee that {@link #decode(String)} will accept the input.
+     * </p>
+     *
+     * @param basen The string to test.
+     * @return {@code true} if every byte is allowed or the string is empty, {@code false} otherwise.
      */
     public boolean isInAlphabet(final String basen) {
         return isInAlphabet(StringUtils.getBytesUtf8(basen), true);
