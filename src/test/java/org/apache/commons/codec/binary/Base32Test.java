@@ -964,52 +964,16 @@ class Base32Test {
         assertThrows(IllegalArgumentException.class, () -> strict.decode(invalid));
     }
 
-    @Test
-    void testIsInAlphabet() {
-        // invalid bounds
-        Base32 b32 = new Base32(true);
-        assertFalse(b32.isInAlphabet((byte) 0));
-        assertFalse(b32.isInAlphabet((byte) 1));
-        assertFalse(b32.isInAlphabet((byte) -1));
-        assertFalse(b32.isInAlphabet((byte) -15));
-        assertFalse(b32.isInAlphabet((byte) -32));
-        assertFalse(b32.isInAlphabet((byte) 127));
-        assertFalse(b32.isInAlphabet((byte) 128));
-        assertFalse(b32.isInAlphabet((byte) 255));
-
-        // default table
-        b32 = new Base32(false);
-        for (char c = '2'; c <= '7'; c++) {
-            assertTrue(b32.isInAlphabet((byte) c));
+    @ParameterizedTest(name = "{0}, useHex={1}")
+    @CsvSource({ "LENIENT, false", "LENIENT, true", "STRICT, false", "STRICT, true" })
+    void testIsInAlphabet(final CodecPolicy policy, final boolean useHex) {
+        final Base32 codec = Base32.builder().setHexEncodeTable(useHex).setDecodingPolicy(policy).get();
+        final String alphabet = useHex ? BASE32HEX_ALPHABET : Base32TestData.BASE32_ALPHABET;
+        // Membership includes lowercase aliases even when strict decoding rejects them.
+        final String digits = alphabet + alphabet.toLowerCase(Locale.ROOT);
+        for (int value = 0; value < 256; value++) {
+            assertEquals(digits.indexOf(value) >= 0, codec.isInAlphabet((byte) value), "Byte " + value);
         }
-        for (char c = 'A'; c <= 'Z'; c++) {
-            assertTrue(b32.isInAlphabet((byte) c));
-        }
-        for (char c = 'a'; c <= 'z'; c++) {
-            assertTrue(b32.isInAlphabet((byte) c));
-        }
-        assertFalse(b32.isInAlphabet((byte) '1'));
-        assertFalse(b32.isInAlphabet((byte) '8'));
-        assertFalse(b32.isInAlphabet((byte) ('A' - 1)));
-        assertFalse(b32.isInAlphabet((byte) ('Z' + 1)));
-
-        // hex table
-        b32 = new Base32(true);
-        for (char c = '0'; c <= '9'; c++) {
-            assertTrue(b32.isInAlphabet((byte) c), String.valueOf(c));
-        }
-        for (char c = 'A'; c <= 'V'; c++) {
-            assertTrue(b32.isInAlphabet((byte) c));
-        }
-        for (char c = 'a'; c <= 'v'; c++) {
-            assertTrue(b32.isInAlphabet((byte) c));
-        }
-        assertFalse(b32.isInAlphabet((byte) ('0' - 1)));
-        assertFalse(b32.isInAlphabet((byte) ('9' + 1)));
-        assertFalse(b32.isInAlphabet((byte) ('A' - 1)));
-        assertFalse(b32.isInAlphabet((byte) ('V' + 1)));
-        assertFalse(b32.isInAlphabet((byte) ('a' - 1)));
-        assertFalse(b32.isInAlphabet((byte) ('v' + 1)));
     }
 
     @ParameterizedTest
