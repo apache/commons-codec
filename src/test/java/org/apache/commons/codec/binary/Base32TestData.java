@@ -60,20 +60,28 @@ public class Base32TestData {
     }
 
     /**
-     * Supplies custom alphabets that replace {@code M} with {@code =} or whitespace. The encoding of {@code f} starts with that digit and uses
-     * {@code %} for padding.
+     * Supplies custom alphabets that replace {@code M} with {@code =}, whitespace, or lowercase {@code a}.
      *
-     * @return The codec under each decoding policy, the original byte, and its expected encoding.
+     * @return The codec under each decoding policy, the original bytes, and their expected encoding.
      */
     static Stream<Arguments> customAlphabetDigitCases() {
         final Stream.Builder<Arguments> cases = Stream.builder();
         for (final CodecPolicy policy : CodecPolicy.values()) {
+            // The encoding of 'f' starts with the replacement digit. Use '%' for padding so '=' can be a digit.
             for (final char digit : new char[] { '=', ' ', '\t', '\r', '\n' }) {
                 final byte[] alphabet = StringUtils.getBytesUsAscii(BASE32_ALPHABET.replace('M', digit));
                 final Base32 codec = Base32.builder().setEncodeTable(alphabet).setPadding((byte) '%').setDecodingPolicy(policy).get();
                 final byte[] encoded = StringUtils.getBytesUsAscii(digit + "Y%%%%%%");
                 cases.add(Arguments.of(Named.of(policy + ", digit=0x" + Integer.toHexString(digit), codec), new byte[] { 'f' }, encoded));
             }
+            // 'A' and 'a' represent 0 and 12. Check all four pairs in a padded block and both ends of a full block.
+            final byte[] alphabet = StringUtils.getBytesUsAscii(BASE32_ALPHABET.replace('M', 'a'));
+            final Base32 mixedCase = Base32.builder().setEncodeTable(alphabet).setDecodingPolicy(policy).get();
+            cases.add(Arguments.of(Named.of(policy + ", AA", mixedCase), new byte[] { 0x00 }, StringUtils.getBytesUsAscii("AA======")));
+            cases.add(Arguments.of(Named.of(policy + ", Aa", mixedCase), new byte[] { 0x03 }, StringUtils.getBytesUsAscii("Aa======")));
+            cases.add(Arguments.of(Named.of(policy + ", aA", mixedCase), new byte[] { 0x60 }, StringUtils.getBytesUsAscii("aA======")));
+            cases.add(Arguments.of(Named.of(policy + ", aa", mixedCase), new byte[] { 0x63 }, StringUtils.getBytesUsAscii("aa======")));
+            cases.add(Arguments.of(Named.of(policy + ", full block", mixedCase), new byte[] { 0x60, 0, 0, 0, 0x0c }, StringUtils.getBytesUsAscii("aAAAAAAa")));
         }
         return cases.build();
     }
