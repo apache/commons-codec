@@ -177,7 +177,7 @@ class Base32OutputStreamTest extends AbstractBaseNOutputStreamTest {
         out.close();
         output = byteOut.toByteArray();
 
-        assertArrayEquals(decoded, byteOut.toByteArray(), "Streaming chunked Base32 wrap-wrap-wrap!");
+        assertArrayEquals(decoded, output, "Streaming chunked Base32 wrap-wrap-wrap!");
     }
 
     /**
