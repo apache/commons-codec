@@ -49,6 +49,25 @@ class Base32InputStreamTest {
     private static final String STRING_FIXTURE = "Hello World";
 
     /**
+     * Creates a strict decoder using the stream constructor that accepts line settings.
+     */
+    private static Base32InputStream newStrictDecoder(final byte[] encoded, final int lineLength, final byte[] separator) {
+        return new Base32InputStream(new ByteArrayInputStream(encoded), false, lineLength, separator, CodecPolicy.STRICT);
+    }
+
+    /**
+     * Splits blocks and multibyte separators across source reads.
+     */
+    private static InputStream oneByteAtATime(final byte[] data) {
+        return new ByteArrayInputStream(data) {
+            @Override
+            public synchronized int read(final byte[] buffer, final int offset, final int length) {
+                return super.read(buffer, offset, Math.min(1, length));
+            }
+        };
+    }
+
+    /**
      * Tests availability before the first read and after skipping past the end of the stream.
      *
      * @throws Throwable
@@ -242,11 +261,7 @@ class Base32InputStreamTest {
     }
 
     /**
-     * Tests method does three tests on the supplied data: 1. encoded ---[DECODE]--> decoded 2. decoded ---[ENCODE]--> encoded 3. decoded
-     * ---[WRAP-WRAP-WRAP-etc...] --> decoded
-     * <p/>
-     * By "[WRAP-WRAP-WRAP-etc...]" we mean situation where the Base32InputStream wraps itself in encode and decode mode over and over
-     * again.
+     * Tests encoding, decoding, and round trips through nested streams using bulk reads.
      *
      * @param encoded
      *            base32 encoded data
@@ -290,11 +305,7 @@ class Base32InputStreamTest {
     }
 
     /**
-     * Tests method does three tests on the supplied data: 1. encoded ---[DECODE]--> decoded 2. decoded ---[ENCODE]--> encoded 3. decoded
-     * ---[WRAP-WRAP-WRAP-etc...] --> decoded
-     * <p/>
-     * By "[WRAP-WRAP-WRAP-etc...]" we mean situation where the Base32InputStream wraps itself in encode and decode mode over and over
-     * again.
+     * Tests encoding, decoding, and round trips through nested streams using single-byte reads.
      *
      * @param encoded
      *            base32 encoded data
@@ -540,6 +551,17 @@ class Base32InputStreamTest {
     }
 
     @ParameterizedTest(name = "{0}")
+    @MethodSource("org.apache.commons.codec.binary.Base32TestData#invalidMultilineCases")
+    void testInvalidMultilineStrictDecoding(final String encoded, final int lineLength, final String separator) throws IOException {
+        final Base32 strict = Base32TestData.strictCodec(lineLength, separator);
+        final InputStream source = oneByteAtATime(StringUtils.getBytesUsAscii(encoded));
+        try (Base32InputStream in = Base32InputStream.builder().setInputStream(source).setBaseNCodec(strict).get()) {
+            final IOException ex = assertThrows(IOException.class, () -> IOUtils.toByteArray(in));
+            assertTrue(ex.getCause() instanceof IllegalArgumentException);
+        }
+    }
+
+    @ParameterizedTest(name = "{0}")
     @MethodSource("org.apache.commons.codec.binary.Base32TestData#invalidTrailingDigitCountCases")
     void testInvalidTrailingDigitCount(final String encoded, final String expected, final Base32.Builder builder) throws IOException {
         final byte[] input = StringUtils.getBytesUsAscii(encoded);
@@ -551,6 +573,34 @@ class Base32InputStreamTest {
         try (Base32InputStream in = Base32InputStream.builder().setInputStream(new ByteArrayInputStream(input)).setBaseNCodec(strict).get()) {
             final IOException ex = assertThrows(IOException.class, () -> IOUtils.toByteArray(in));
             assertTrue(ex.getCause() instanceof IllegalArgumentException);
+        }
+    }
+
+    @ParameterizedTest(name = "{0}, line length {2}")
+    @MethodSource("org.apache.commons.codec.binary.Base32TestData#multilineCases")
+    void testMultilineByChunk(final String plain, final String encoded, final int lineLength, final String separator) throws Exception {
+        final byte[] decoded = StringUtils.getBytesUsAscii(plain);
+        final byte[] expected = StringUtils.getBytesUsAscii(encoded);
+        final byte[] lineSeparator = StringUtils.getBytesUsAscii(separator);
+        testByChunk(expected, decoded, lineLength, lineSeparator);
+        try (Base32InputStream in = newStrictDecoder(expected, lineLength, lineSeparator)) {
+            assertTrue(in.isStrictDecoding());
+            assertArrayEquals(decoded, IOUtils.toByteArray(in));
+            assertEquals(-1, in.read());
+        }
+    }
+
+    @ParameterizedTest(name = "{0}, line length {2}")
+    @MethodSource("org.apache.commons.codec.binary.Base32TestData#multilineCases")
+    void testMultilineByteByByte(final String plain, final String encoded, final int lineLength, final String separator) throws IOException {
+        final byte[] decoded = StringUtils.getBytesUsAscii(plain);
+        final byte[] expected = StringUtils.getBytesUsAscii(encoded);
+        final Base32 strict = Base32TestData.strictCodec(lineLength, separator);
+        try (Base32InputStream in = Base32InputStream.builder().setInputStream(oneByteAtATime(decoded)).setEncode(true).setBaseNCodec(strict).get()) {
+            assertArrayEquals(expected, IOUtils.toByteArray(in));
+        }
+        try (Base32InputStream in = Base32InputStream.builder().setInputStream(oneByteAtATime(expected)).setBaseNCodec(strict).get()) {
+            assertArrayEquals(decoded, IOUtils.toByteArray(in));
         }
     }
 
@@ -569,7 +619,7 @@ class Base32InputStreamTest {
             assertFalse(in.isStrictDecoding());
             IOUtils.toByteArray(in);
             // Strict decoding should throw
-            final Base32InputStream in2 = new Base32InputStream(new ByteArrayInputStream(encoded), false, 0, null, CodecPolicy.STRICT);
+            final Base32InputStream in2 = newStrictDecoder(encoded, 0, null);
             assertTrue(in2.isStrictDecoding());
             IOException ioe = assertThrows(IOException.class, () -> IOUtils.toByteArray(in2));
             assertTrue(ioe.getCause() instanceof IllegalArgumentException);

@@ -64,6 +64,13 @@ class Base32OutputStreamTest extends AbstractBaseNOutputStreamTest {
 //        );
 //    }
 
+    /**
+     * Creates a strict decoder using the stream constructor that accepts line settings.
+     */
+    private static Base32OutputStream newStrictDecoder(final OutputStream sink, final int lineLength, final byte[] separator) {
+        return new Base32OutputStream(sink, false, lineLength, separator, CodecPolicy.STRICT);
+    }
+
     @Override
     OutputStream newOutputStream() {
         return new Base32OutputStream(new ByteArrayOutputStream());
@@ -172,11 +179,7 @@ class Base32OutputStreamTest extends AbstractBaseNOutputStreamTest {
     }
 
     /**
-     * Test method does three tests on the supplied data: 1. encoded ---[DECODE]--> decoded 2. decoded ---[ENCODE]-->
-     * encoded 3. decoded ---[WRAP-WRAP-WRAP-etc...] --> decoded
-     * <p/>
-     * By "[WRAP-WRAP-WRAP-etc...]" we mean situation where the Base32OutputStream wraps itself in encode and decode
-     * mode over and over again.
+     * Tests encoding, decoding, and round trips through nested streams using bulk writes.
      *
      * @param encoded
      *            Base32 encoded data
@@ -222,11 +225,7 @@ class Base32OutputStreamTest extends AbstractBaseNOutputStreamTest {
     }
 
     /**
-     * Test method does three tests on the supplied data: 1. encoded ---[DECODE]--> decoded 2. decoded ---[ENCODE]-->
-     * encoded 3. decoded ---[WRAP-WRAP-WRAP-etc...] --> decoded
-     * <p/>
-     * By "[WRAP-WRAP-WRAP-etc...]" we mean situation where the Base32OutputStream wraps itself in encode and decode
-     * mode over and over again.
+     * Tests encoding, decoding, and round trips through nested streams using single-byte writes.
      *
      * @param encoded
      *            Base32 encoded data
@@ -289,6 +288,21 @@ class Base32OutputStreamTest extends AbstractBaseNOutputStreamTest {
     }
 
     @ParameterizedTest(name = "{0}")
+    @MethodSource("org.apache.commons.codec.binary.Base32TestData#invalidMultilineCases")
+    void testInvalidMultilineStrictDecoding(final String encoded, final int lineLength, final String separator) throws IOException {
+        final Base32 strict = Base32TestData.strictCodec(lineLength, separator);
+        try (Base32OutputStream out = Base32OutputStream.builder().setOutputStream(new ByteArrayOutputStream()).setEncode(false).setBaseNCodec(strict).get()) {
+            final IOException ex = assertThrows(IOException.class, () -> {
+                for (final byte value : StringUtils.getBytesUsAscii(encoded)) {
+                    out.write(value);
+                }
+                out.eof();
+            });
+            assertTrue(ex.getCause() instanceof IllegalArgumentException);
+        }
+    }
+
+    @ParameterizedTest(name = "{0}")
     @MethodSource("org.apache.commons.codec.binary.Base32TestData#invalidTrailingDigitCountCases")
     void testInvalidTrailingDigitCount(final String encoded, final String expected, final Base32.Builder builder) throws IOException {
         final byte[] input = StringUtils.getBytesUsAscii(encoded);
@@ -305,6 +319,43 @@ class Base32OutputStreamTest extends AbstractBaseNOutputStreamTest {
             final IOException ex = assertThrows(IOException.class, out::eof);
             assertTrue(ex.getCause() instanceof IllegalArgumentException);
         }
+    }
+
+    @ParameterizedTest(name = "{0}, line length {2}")
+    @MethodSource("org.apache.commons.codec.binary.Base32TestData#multilineCases")
+    void testMultilineByChunk(final String plain, final String encoded, final int lineLength, final String separator) throws Exception {
+        final byte[] decoded = StringUtils.getBytesUsAscii(plain);
+        final byte[] expected = StringUtils.getBytesUsAscii(encoded);
+        final byte[] lineSeparator = StringUtils.getBytesUsAscii(separator);
+        testByChunk(expected, decoded, lineLength, lineSeparator);
+        final ByteArrayOutputStream sink = new ByteArrayOutputStream();
+        try (Base32OutputStream out = newStrictDecoder(sink, lineLength, lineSeparator)) {
+            assertTrue(out.isStrictDecoding());
+            out.write(expected);
+        }
+        assertArrayEquals(decoded, sink.toByteArray());
+    }
+
+    @ParameterizedTest(name = "{0}, line length {2}")
+    @MethodSource("org.apache.commons.codec.binary.Base32TestData#multilineCases")
+    void testMultilineByteByByte(final String plain, final String encoded, final int lineLength, final String separator) throws IOException {
+        final byte[] decoded = StringUtils.getBytesUsAscii(plain);
+        final byte[] expected = StringUtils.getBytesUsAscii(encoded);
+        final Base32 strict = Base32TestData.strictCodec(lineLength, separator);
+        final ByteArrayOutputStream sink = new ByteArrayOutputStream();
+        try (Base32OutputStream out = Base32OutputStream.builder().setOutputStream(sink).setBaseNCodec(strict).get()) {
+            for (final byte value : decoded) {
+                out.write(value);
+            }
+        }
+        assertArrayEquals(expected, sink.toByteArray());
+        sink.reset();
+        try (Base32OutputStream out = Base32OutputStream.builder().setOutputStream(sink).setEncode(false).setBaseNCodec(strict).get()) {
+            for (final byte value : expected) {
+                out.write(value);
+            }
+        }
+        assertArrayEquals(decoded, sink.toByteArray());
     }
 
     /**
@@ -327,7 +378,7 @@ class Base32OutputStreamTest extends AbstractBaseNOutputStreamTest {
 
                 // Strict decoding should throw
                 bout = new ByteArrayOutputStream();
-                try (Base32OutputStream out2 = new Base32OutputStream(bout, false, 0, null, CodecPolicy.STRICT)) {
+                try (Base32OutputStream out2 = newStrictDecoder(bout, 0, null)) {
                     assertTrue(out2.isStrictDecoding());
                     final IOException ioe = assertThrows(IOException.class, () -> {
                         out2.write(encoded);

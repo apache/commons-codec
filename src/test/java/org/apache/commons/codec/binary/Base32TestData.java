@@ -19,6 +19,8 @@ package org.apache.commons.codec.binary;
 
 import java.util.stream.Stream;
 
+import org.apache.commons.codec.CodecPolicy;
+import org.junit.jupiter.api.Named;
 import org.junit.jupiter.params.provider.Arguments;
 
 /**
@@ -30,6 +32,22 @@ public class Base32TestData {
 
     static final String BASE32_FIXTURE = "JBSWY3DPEBLW64TMMQ======\r\n";
 //  static final String BASE32HEX_FIXTURE = "91IMOR3F41BMUSJCCG======";
+
+    /**
+     * Supplies otherwise valid Base32 data with missing, misplaced, or incorrect line separators.
+     *
+     * @return The malformed input, requested line length, and expected separator.
+     */
+    static Stream<Arguments> invalidMultilineCases() {
+        return Stream.of(
+                Arguments.of(Named.of("Missing interior separator", "MZXW6YTBOI======\n"), 10, "\n"),
+                Arguments.of(Named.of("Missing final separator", "MZXW6YTB\nOI======"), 10, "\n"),
+                Arguments.of(Named.of("Extra separator", "MZXW6YTB\n\nOI======\n"), 10, "\n"),
+                Arguments.of(Named.of("Wrong separator", "MZXW6YTB\r\nOI======\n"), 10, "\n"),
+                Arguments.of(Named.of("Short nonfinal line", "JBSWY3DP!?EBLW64TM!?MQ======!?"), 16, "!?"),
+                Arguments.of(Named.of("Wrong second separator byte", "JBSWY3DPEBLW64TM!!MQ======!?"), 16, "!?"),
+                Arguments.of(Named.of("Incomplete final separator", "JBSWY3DPEBLW64TM!?MQ======!"), 16, "!?"));
+    }
 
     /**
      * Supplies final blocks of one, three, or six digits before padding or EOF, with and without a preceding complete block.
@@ -55,5 +73,30 @@ public class Base32TestData {
                 Arguments.of("CPNMUOJ1V", "fooba", Base32.builder().setHexEncodeTable(true)),
                 Arguments.of("MZXW6YTB!%%%%%%%", "fooba", Base32.builder().setEncodeTable(StringUtils.getBytesUsAscii("!BCDEFGHIJKLMNOPQRSTUVWXYZ234567"))
                         .setPadding((byte) '%')));
+    }
+
+    /**
+     * Supplies exact multiline encodings with full and partial final lines, including line lengths rounded down to a multiple of eight.
+     *
+     * @return The plain text, encoded text, requested line length, and separator. A null separator selects CRLF.
+     */
+    static Stream<Arguments> multilineCases() {
+        return Stream.of(
+                Arguments.of("0123456789", "GAYTEMZU\r\nGU3DOOBZ\r\n", 8, "\r\n"),
+                Arguments.of("foobar", "MZXW6YTB\nOI======\n", 10, "\n"),
+                Arguments.of(STRING_FIXTURE, "JBSWY3DP\r\nEBLW64TM\r\nMQ======\r\n", 8, null),
+                Arguments.of(STRING_FIXTURE, "JBSWY3DPEBLW64TM!?MQ======!?", 16, "!?"),
+                Arguments.of("abcdefghijklmno", "MFRGGZDFMZTWQ2LK!?NNWG23TP!?", 17, "!?"));
+    }
+
+    /**
+     * Builds a strict codec with the line settings from a multiline test case.
+     *
+     * @param lineLength The requested line length.
+     * @param separator The line separator, or null for CRLF.
+     * @return The configured codec.
+     */
+    static Base32 strictCodec(final int lineLength, final String separator) {
+        return Base32.builder().setLineLength(lineLength).setLineSeparator(StringUtils.getBytesUsAscii(separator)).setDecodingPolicy(CodecPolicy.STRICT).get();
     }
 }
