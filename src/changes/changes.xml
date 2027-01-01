@@ -103,6 +103,7 @@ The <action> type attribute can be add,update,fix,remove.
       <action type="fix" dev="ggregory" due-to="Gary Gregory">Make setDecodeTable(byte[]) reject invalid digits and restore the decode table for the current alphabet on null input in the Base32, Base45, and Base64 builders.</action>
       <action type="fix" dev="ggregory" due-to="Gary Gregory">Reject Base32 and Base64 line separators and Base32 padding that conflict with the encoding alphabet even when the decode table omits those bytes.</action>
       <action type="fix" dev="ggregory" due-to="Gary Gregory">Clarify how BaseNCodec.isInAlphabet() treats whitespace and padding and why alphabet membership alone does not guarantee successful decoding.</action>
+      <action type="fix" dev="ggregory" due-to="Gary Gregory">Fix lenient Base32 decoding in the codec and streams to discard a single trailing digit at padding or end of input instead of emitting an extra byte.</action>
       <!-- ADD -->
       <!-- UPDATE -->
       <action type="update" dev="ggregory" due-to="Gary Gregory">Bump org.apache.commons:commons-parent from 105 to 108.</action>

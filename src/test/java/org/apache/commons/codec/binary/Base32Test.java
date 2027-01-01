@@ -172,7 +172,7 @@ class Base32Test {
      */
     private static void assertBase32DecodingOfTrailingBits(final int nbits) {
         // Requires strict decoding
-        final Base32 codec = new Base32(0, null, false, BaseNCodec.PAD_DEFAULT, CodecPolicy.STRICT);
+        final Base32 codec = Base32.builder().setDecodingPolicy(CodecPolicy.STRICT).get();
         assertTrue(codec.isStrictDecoding());
         assertEquals(CodecPolicy.STRICT, codec.getCodecPolicy());
         // A lenient decoder should not re-encode to the same bytes
@@ -201,6 +201,7 @@ class Base32Test {
                 assertThrows(IllegalArgumentException.class, () -> codec.decode(encoded), "Final base-32 digit should not be allowed");
                 // The default lenient mode should decode this
                 final byte[] decoded = defaultCodec.decode(encoded);
+                assertEquals(nbits / Byte.SIZE, decoded.length, "Lenient decoding must emit only complete bytes");
                 // Re-encoding should not match the original array as it was invalid
                 assertFalse(Arrays.equals(encoded, defaultCodec.encode(decoded)));
             } else {
@@ -619,5 +620,13 @@ class Base32Test {
         final byte[] singly = new byte[allInOne.length];
         codec.readResults(singly, 0, 100, context);
         assertArrayEquals(allInOne, singly);
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("org.apache.commons.codec.binary.Base32TestData#singleTrailingDigitCases")
+    void testSingleTrailingDigit(final String encoded, final String expected, final Base32.Builder builder) {
+        assertArrayEquals(StringUtils.getBytesUsAscii(expected), builder.get().decode(encoded));
+        final Base32 strict = builder.setDecodingPolicy(CodecPolicy.STRICT).get();
+        assertThrows(IllegalArgumentException.class, () -> strict.decode(encoded));
     }
 }

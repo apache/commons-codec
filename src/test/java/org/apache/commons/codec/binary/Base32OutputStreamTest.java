@@ -29,6 +29,8 @@ import java.io.OutputStream;
 
 import org.apache.commons.codec.CodecPolicy;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 
 /**
  * Tests {@link Base32OutputStream}.
@@ -284,6 +286,25 @@ class Base32OutputStreamTest extends AbstractBaseNOutputStreamTest {
         output = byteOut.toByteArray();
 
         assertArrayEquals(decoded, output, "Streaming byte-by-byte Base32 wrap-wrap-wrap!");
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("org.apache.commons.codec.binary.Base32TestData#singleTrailingDigitCases")
+    void testSingleTrailingDigit(final String encoded, final String expected, final Base32.Builder builder) throws IOException {
+        final byte[] input = StringUtils.getBytesUsAscii(encoded);
+        final ByteArrayOutputStream sink = new ByteArrayOutputStream();
+        try (Base32OutputStream out = Base32OutputStream.builder().setOutputStream(sink).setEncode(false).setBaseNCodec(builder.get()).get()) {
+            for (final byte value : input) {
+                out.write(value);
+            }
+        }
+        assertArrayEquals(StringUtils.getBytesUsAscii(expected), sink.toByteArray());
+        final Base32 strict = builder.setDecodingPolicy(CodecPolicy.STRICT).get();
+        try (Base32OutputStream out = Base32OutputStream.builder().setOutputStream(new ByteArrayOutputStream()).setEncode(false).setBaseNCodec(strict).get()) {
+            out.write(input);
+            final IOException ex = assertThrows(IOException.class, out::eof);
+            assertTrue(ex.getCause() instanceof IllegalArgumentException);
+        }
     }
 
     /**

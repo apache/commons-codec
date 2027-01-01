@@ -17,11 +17,12 @@
 
 package org.apache.commons.codec.binary;
 
+import java.util.stream.Stream;
+
+import org.junit.jupiter.params.provider.Arguments;
+
 /**
- * This random data was encoded by OpenSSL. Java had nothing to do with it. This data helps us test interop between
- * Commons-Codec and OpenSSL. Notice that OpenSSL creates 64 character lines instead of the 76 of Commons-Codec.
- *
- * @see <a href="https://www.ietf.org/rfc/rfc2045">RFC 2045</a>
+ * Shared test data for {@link Base32}, {@link Base32InputStream}, and {@link Base32OutputStream}.
  */
 public class Base32TestData {
 
@@ -30,4 +31,20 @@ public class Base32TestData {
     static final String BASE32_FIXTURE = "JBSWY3DPEBLW64TMMQ======\r\n";
 //  static final String BASE32HEX_FIXTURE = "91IMOR3F41BMUSJCCG======";
 
+    /**
+     * Supplies a single trailing digit before EOF or padding, with and without a preceding complete block.
+     *
+     * @return The encoded input, expected lenient output, and a fresh builder for each case.
+     */
+    static Stream<Arguments> singleTrailingDigitCases() {
+        return Stream.of(
+                Arguments.of("A", "", Base32.builder()),
+                Arguments.of("7=======", "", Base32.builder()),
+                Arguments.of("MZXW6YTBA", "fooba", Base32.builder()),
+                Arguments.of("MZXW6YTB7=======", "fooba", Base32.builder()),
+                Arguments.of("0=======", "", Base32.builder().setHexEncodeTable(true)),
+                Arguments.of("CPNMUOJ1V", "fooba", Base32.builder().setHexEncodeTable(true)),
+                Arguments.of("MZXW6YTB!%%%%%%%", "fooba", Base32.builder().setEncodeTable(StringUtils.getBytesUsAscii("!BCDEFGHIJKLMNOPQRSTUVWXYZ234567"))
+                        .setPadding((byte) '%')));
+    }
 }

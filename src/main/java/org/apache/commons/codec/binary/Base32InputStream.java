@@ -30,9 +30,13 @@ import org.apache.commons.codec.binary.BaseNCodecInputStream.AbstracBuilder; // 
  * </p>
  *
  * <p>
- * Lenient decoding (the default) stops at the first padding byte. This stream discards any bytes that follow it in the same read from the underlying
- * stream. Depending on how the input is split across reads, the underlying stream may still contain unread padding or may have advanced past the
- * encoded value.
+ * Lenient decoding (the default) stops at the first padding byte or EOF. It discards a single digit in the final block because five bits cannot form
+ * a byte. Strict decoding rejects such a block.
+ * </p>
+ *
+ * <p>
+ * In lenient mode, this stream discards any bytes that follow the first padding byte in the same read from the underlying stream. Depending on how the
+ * input is split across reads, the underlying stream may still contain unread padding or may have advanced past the encoded value.
  * </p>
  *
  * <p>
@@ -122,11 +126,10 @@ public class Base32InputStream extends BaseNCodecInputStream<Base32, Base32Input
      * Constructs a Base32InputStream such that all data read is either Base32-encoded or Base32-decoded from the original provided InputStream.
      *
      * @param inputStream   InputStream to wrap.
-     * @param encode      true if we should encode all data read from us, false if we should decode.
-     * @param lineLength    If doEncode is true, each line of encoded data will contain lineLength characters (rounded down to the nearest multiple of 4). If
-     *                      lineLength &lt;= 0, the encoded data is not divided into lines. If doEncode is false, lineLength is ignored.
-     * @param lineSeparator If doEncode is true, each line of encoded data will be terminated with this byte sequence (for example \r\n). If lineLength &lt;= 0,
-     *                      the lineSeparator is not used. If doEncode is false lineSeparator is ignored.
+     * @param encode        {@code true} to encode, {@code false} to decode leniently.
+     * @param lineLength    Maximum encoded line length, rounded down to a multiple of eight. Values below eight disable chunking.
+     * @param lineSeparator The bytes ending each encoded line. A null array selects CRLF and an empty array disables chunking.
+     * @throws IllegalArgumentException Thrown if the line length is positive and the separator contains a Base32 digit, a decoding alias, or padding.
      * @deprecated Use {@link #builder()} and {@link Builder}.
      */
     @Deprecated
@@ -139,12 +142,11 @@ public class Base32InputStream extends BaseNCodecInputStream<Base32, Base32Input
      * Constructs a Base32InputStream such that all data read is either Base32-encoded or Base32-decoded from the original provided InputStream.
      *
      * @param inputStream    InputStream to wrap.
-     * @param encode       true if we should encode all data read from us, false if we should decode.
-     * @param lineLength     If doEncode is true, each line of encoded data will contain lineLength characters (rounded down to the nearest multiple of 4). If
-     *                       lineLength &lt;= 0, the encoded data is not divided into lines. If doEncode is false, lineLength is ignored.
-     * @param lineSeparator  If doEncode is true, each line of encoded data will be terminated with this byte sequence (for example \r\n). If lineLength &lt;=
-     *                       0, the lineSeparator is not used. If doEncode is false lineSeparator is ignored.
-     * @param decodingPolicy The decoding policy.
+     * @param encode         {@code true} to encode, {@code false} to decode.
+     * @param lineLength     Maximum encoded line length, rounded down to a multiple of eight. Values below eight disable chunking.
+     * @param lineSeparator  The bytes ending each encoded line. A null array selects CRLF and an empty array disables chunking.
+     * @param decodingPolicy The decoding policy. Strict decoding enforces the configured line length and separators. Lenient decoding ignores them.
+     * @throws IllegalArgumentException Thrown if the line length is positive and the separator contains a Base32 digit, a decoding alias, or padding.
      * @since 1.15
      * @deprecated Use {@link #builder()} and {@link Builder}.
      */

@@ -30,6 +30,11 @@ import org.apache.commons.codec.CodecPolicy;
  * </p>
  *
  * <p>
+ * Lenient decoding (the default) stops at the first padding byte or the end of the input and discards any bits left over after the last complete byte.
+ * A single digit in the final block supplies only five bits, so it produces no output. Strict decoding rejects a final block with a single digit.
+ * </p>
+ *
+ * <p>
  * This class is thread-safe.
  * </p>
  *
@@ -544,22 +549,16 @@ public class Base32 extends BaseNCodec {
     }
 
     /**
+     * Decodes Base32 input into the context buffer.
+     *
      * <p>
-     * Decodes all of the provided data, starting at inPos, for inAvail bytes. Should be called at least twice: once with the data to decode, and once with
-     * inAvail set to "-1" to alert decoder that EOF has been reached. Strict decoding requires the "-1" call to validate the complete input.
-     * </p>
-     * <p>
-     * Lenient decoding ignores non-alphabet characters and stops at the first padding byte. Strict decoding accepts only the canonical form produced by this
-     * instance's encoder, including its alphabet, padding, and line separators.
-     * </p>
-     * <p>
-     * Output is written to {@link BaseNCodec.Context#buffer Context#buffer} as 8-bit octets, using
-     * {@link BaseNCodec.Context#pos Context#pos} as the buffer position
+     * Lenient decoding ignores unmapped bytes other than padding and emits only complete bytes at the first padding byte or EOF.
+     * Strict decoding requires the canonical alphabet, padding, and line separators produced by this encoder and validates the final block at EOF.
      * </p>
      *
-     * @param input   byte[] array of ASCII data to Base32 decode.
+     * @param input   The Base32 data to decode.
      * @param inPos   Position to start reading data from.
-     * @param inAvail Amount of bytes available from input for decoding.
+     * @param inAvail Number of input bytes to decode, or {@link #EOF} to finish decoding.
      * @param context The context to be used.
      * @throws IllegalArgumentException Thrown when a problem is detected processing data.
      */
@@ -608,17 +607,11 @@ public class Base32 extends BaseNCodec {
         // Lenient decoding also treats the first padding byte as EOF.
         if (context.eof && context.modulus > 0) { // if modulus == 0, nothing to do
             final byte[] buffer = ensureBufferSize(decodeSize, context);
-            // We ignore partial bytes, i.e. only multiples of 8 count.
-            // Any combination not part of a valid encoding is either partially decoded
-            // or will raise an exception. Possible trailing characters are 2, 4, 5, 7.
-            // It is not possible to encode with 1, 3, 6 trailing characters.
-            // For backwards compatibility 3 & 6 chars are decoded anyway rather than discarded.
-            // See the encode(byte[]) method EOF section.
+            // Only 2, 4, 5 or 7 digits can form a valid partial block. Lenient decoding keeps all complete bytes.
             switch (context.modulus) {
-//              case 0 : // impossible, as excluded above
-            case 1: // 5 bits - either ignore entirely, or raise an exception
+            case 1: // Five bits cannot form a byte.
                 validateTrailingCharacters();
-                // falls-through
+                break;
             case 2: // 10 bits, drop 2 and output one byte
                 validateCharacter(MASK_2_BITS, context);
                 buffer[context.pos++] = (byte) (context.lbitWorkArea >> 2 & MASK_8BITS);
@@ -658,7 +651,6 @@ public class Base32 extends BaseNCodec {
                 buffer[context.pos++] = (byte) (context.lbitWorkArea & MASK_8BITS);
                 break;
             default:
-                // modulus can be 0-7, and we excluded 0,1 already
                 throw new IllegalStateException("Impossible modulus " + context.modulus);
             }
         }
