@@ -779,19 +779,19 @@ class Base32Test {
 
     @ParameterizedTest
     @MethodSource("rangeProvider")
-    void testSingleCharEncoding(final int i) {
-        Base32 codec = new Base32();
-        final BaseNCodec.Context context = new BaseNCodec.Context();
-        final byte[] unencoded = new byte[i];
+    void testSingleCharEncoding(final int length) {
+        final Base32 codec = new Base32();
+        final byte[] unencoded = Arrays.copyOf(BaseNTestData.DECODED, length);
         final byte[] allInOne = codec.encode(unencoded);
-        codec = new Base32();
-        for (int j = 0; j < unencoded.length; j++) {
-            codec.encode(unencoded, j, 1, context);
+        final BaseNCodec.Context context = new BaseNCodec.Context();
+        for (int offset = 0; offset < length; offset++) {
+            codec.encode(unencoded, offset, 1, context);
         }
-        codec.encode(unencoded, 0, -1, context);
+        codec.encode(unencoded, 0, BaseNCodec.EOF, context);
         final byte[] singly = new byte[allInOne.length];
-        codec.readResults(singly, 0, 100, context);
+        assertEquals(length == 0 ? BaseNCodec.EOF : allInOne.length, codec.readResults(singly, 0, singly.length, context));
         assertArrayEquals(allInOne, singly);
+        assertEquals(BaseNCodec.EOF, codec.readResults(singly, 0, singly.length, context));
     }
 
     @ParameterizedTest(name = "{0}")
