@@ -109,9 +109,6 @@ class Base32Test {
 
     private static final Object[][] BASE32_BINARY_TEST_CASES;
 
-//            { null, "O0o0O0o0" }
-//            BASE32_BINARY_TEST_CASES[2][0] = new Hex().decode("739ce739ce");
-
     static {
         final Hex hex = new Hex();
         try {
@@ -318,15 +315,10 @@ class Base32Test {
     }
 
     @Test
-    void testBase32BinarySamples() throws Exception {
+    void testBase32BinarySamples() {
         final Base32 codec = new Base32();
         for (final Object[] element : BASE32_BINARY_TEST_CASES) {
-            final String expected;
-            if (element.length > 2) {
-                expected = (String) element[2];
-            } else {
-                expected = (String) element[1];
-            }
+            final String expected = (String) element[1];
             assertEquals(expected.toUpperCase(Locale.ROOT), codec.encodeAsString((byte[]) element[0]));
         }
     }
