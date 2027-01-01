@@ -844,15 +844,15 @@ public abstract class BaseNCodec implements BinaryEncoder, BinaryDecoder {
     }
 
     /**
-     * Decodes a byte[] containing characters in the Base-N alphabet.
+     * Decodes a {@code byte[]} containing characters in the Base-N alphabet.
      *
      * <p>
      * Uses this instance's decoding policy. Lenient decoding can accept multiple representations of the same bytes. For canonical Base32 or Base64 input,
      * configure {@link CodecPolicy#STRICT}; see the class documentation for examples and guidance on comparing encoded values.
      * </p>
      *
-     * @param array A byte array containing Base-N character data.
-     * @return A byte array containing binary data.
+     * @param array A byte array containing Base-N character data, or {@code null}.
+     * @return The decoded bytes, or {@code array} itself if it is {@code null} or empty.
      * @throws IllegalArgumentException Thrown when a problem is detected processing data.
      */
     @Override
@@ -892,9 +892,9 @@ public abstract class BaseNCodec implements BinaryEncoder, BinaryDecoder {
      * configure {@link CodecPolicy#STRICT}; see the class documentation for examples and guidance on comparing encoded values.
      * </p>
      *
-     * @param obj The byte array or string to decode.
+     * @param obj The non-null byte array or string to decode.
      * @return The decoded {@code byte[]}.
-     * @throws DecoderException         Thrown if the input is neither a {@code byte[]} nor a {@link String}.
+     * @throws DecoderException         Thrown if {@code obj} is {@code null} or is neither a {@code byte[]} nor a {@link String}.
      * @throws IllegalArgumentException Thrown if this codec rejects the input.
      */
     @Override
@@ -909,15 +909,15 @@ public abstract class BaseNCodec implements BinaryEncoder, BinaryDecoder {
     }
 
     /**
-     * Decodes a String containing characters in the Base-N alphabet.
+     * Decodes a string containing characters in the Base-N alphabet.
      *
      * <p>
      * Uses this instance's decoding policy. Lenient decoding can accept multiple representations of the same bytes. For canonical Base32 or Base64 input,
      * configure {@link CodecPolicy#STRICT}; see the class documentation for examples and guidance on comparing encoded values.
      * </p>
      *
-     * @param array A String containing Base-N character data.
-     * @return A byte array containing binary data.
+     * @param array A string containing Base-N character data, or {@code null}.
+     * @return The decoded bytes, or {@code null} for null input.
      * @throws IllegalArgumentException Thrown when a problem is detected processing data.
      */
     public byte[] decode(final String array) {

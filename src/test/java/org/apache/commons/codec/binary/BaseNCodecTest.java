@@ -35,6 +35,7 @@ import java.util.function.Supplier;
 import java.util.stream.Stream;
 
 import org.apache.commons.codec.CodecPolicy;
+import org.apache.commons.codec.DecoderException;
 import org.apache.commons.codec.binary.BaseNCodec.AbstractBuilder;
 import org.apache.commons.codec.binary.BaseNCodec.Context;
 import org.junit.jupiter.api.BeforeEach;
@@ -587,6 +588,22 @@ class BaseNCodecTest {
         assertTrue(text.contains("981"));
     }
 
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("org.apache.commons.codec.binary.BaseNCodecInputStreamTest#codecs")
+    void testDecodeNullAndEmptyInputs(final String name, final BaseNCodec decoder) {
+        final byte[] empty = {};
+        assertNull(decoder.decode((byte[]) null));
+        assertNull(decoder.decode((String) null));
+        assertSame(empty, decoder.decode(empty));
+        assertArrayEquals(empty, decoder.decode(""));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("org.apache.commons.codec.binary.BaseNCodecInputStreamTest#codecs")
+    void testDecodeNullObject(final String name, final BaseNCodec decoder) {
+        assertThrows(DecoderException.class, () -> decoder.decode((Object) null), name);
+    }
+
     /**
      * Tests that zero-length input preserves buffered output and partial input at every split of an encoded message.
      *
@@ -929,20 +946,6 @@ class BaseNCodecTest {
 //        fail("Not yet implemented");
 //    }
 //
-    @Test
-    void testIsWhiteSpace() {
-        assertTrue(Character.isWhitespace((byte) ' '));
-        assertTrue(Character.isWhitespace((byte) '\n'));
-        assertTrue(Character.isWhitespace((byte) '\r'));
-        assertTrue(Character.isWhitespace((byte) '\t'));
-        assertTrue(Character.isWhitespace((byte) '\f'));
-        assertTrue(Character.isWhitespace((byte) '\u000B'));
-        for (byte b = Byte.MIN_VALUE; b < Byte.MAX_VALUE; b++) {
-            final byte byteToCheck = b;
-            assertEquals(Character.isWhitespace(b), Character.isWhitespace(byteToCheck));
-        }
-    }
-
     @Test
     void testProvidePaddingByte() {
         // Given
