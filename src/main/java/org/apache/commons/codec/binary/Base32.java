@@ -542,7 +542,7 @@ public class Base32 extends BaseNCodec {
         this(builder()
                 .setLineLength(lineLength)
                 .setLineSeparator(lineSeparator != null ? lineSeparator : EMPTY_BYTE_ARRAY)
-                .setDecodeTable(decodeTable(useHex))
+                .setDecodeTableRaw(decodeTable(useHex))
                 .setEncodeTableRaw(encodeTable(useHex))
                 .setPadding(padding)
                 .setDecodingPolicy(decodingPolicy));

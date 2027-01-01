@@ -105,6 +105,7 @@ The <action> type attribute can be add,update,fix,remove.
       <action type="fix" dev="ggregory" due-to="Gary Gregory">Clarify how BaseNCodec.isInAlphabet() treats whitespace and padding and why alphabet membership alone does not guarantee successful decoding.</action>
       <action type="fix" dev="ggregory" due-to="Gary Gregory">Fix lenient Base32 decoding in the codec and streams to discard a single trailing digit at padding or end of input instead of emitting an extra byte.</action>
       <action type="fix" dev="ggregory" due-to="Gary Gregory">Avoid unnecessary buffer growth in Base32.decode() by reserving space only for the bytes each block produces.</action>
+      <action type="fix" dev="ggregory" due-to="Gary Gregory">Reuse the built-in decode tables in Base32 constructors to avoid copying and validating them for each instance.</action>
       <!-- ADD -->
       <!-- UPDATE -->
       <action type="update" dev="ggregory" due-to="Gary Gregory">Bump org.apache.commons:commons-parent from 105 to 108.</action>

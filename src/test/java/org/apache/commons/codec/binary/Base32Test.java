@@ -349,7 +349,7 @@ class Base32Test {
 
     @Test
     void testBase32HexSamplesReverse() throws Exception {
-        final Base32 codec = new Base32(true);
+        final Base32 codec = Base32.builder().setHexEncodeTable(true).get();
         for (final String[] element : BASE32HEX_TEST_CASES) {
             assertEquals(element[0], new String(codec.decode(element[1]), CHARSET_UTF8));
         }
@@ -483,6 +483,21 @@ class Base32Test {
         assertThrows(IllegalArgumentException.class, builder::get);
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = { false, true })
+    void testBuilderSetDecodeTableCopiesCustomTable(final boolean useHex) {
+        final Base32.Builder builder = Base32.builder().setHexEncodeTable(useHex);
+        final byte[] builtIn = builder.getDecodeTable();
+        final byte[] custom = builtIn.clone();
+        custom['!'] = 0;
+        final Base32 codec = builder.setDecodeTable(custom).get();
+        custom['!'] = -1;
+        assertArrayEquals(new byte[] { 0 }, codec.decode("!!======"));
+        final Base32 reset = builder.setDecodeTable(null).get();
+        assertSame(builtIn, reset.decodeTable);
+        assertFalse(reset.isInAlphabet((byte) '!'));
+    }
+
     @Test
     void testBuilderSetHexDecodeTableDecodesOwnOutput() {
         final Base32 base32 = Base32.builder().setHexDecodeTable(true).setLineLength(0).get();
@@ -516,6 +531,15 @@ class Base32Test {
     void testCodec200() {
         final Base32 codec = new Base32(true, (byte) 'W'); // should be allowed
         assertNotNull(codec);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = { false, true })
+    void testConstructorReusesBuiltInDecodeTable(final boolean useHex) {
+        final Base32 codec = useHex ? new Base32(true) : new Base32();
+        final Base32 built = Base32.builder().setHexEncodeTable(useHex).get();
+        assertSame(built.decodeTable, codec.decodeTable);
+        assertAlphabet(codec, useHex ? BASE32HEX_TEST_CASES : BASE32_TEST_CASES);
     }
 
     @Test
