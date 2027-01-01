@@ -30,6 +30,7 @@ import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.Locale;
+import java.util.function.BiConsumer;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
@@ -230,6 +231,36 @@ class Base32Test {
                 // Re-encoding should match the original array (requires the same padding character)
                 assertArrayEquals(encoded, codec.encode(decoded));
             }
+        }
+    }
+
+    /**
+     * Checks that reselecting the current alphabet replaces a custom decode table and leaves the previously built codec unchanged.
+     *
+     * @param policy The decoding policy.
+     * @param useHex Whether to select Base32 Hex.
+     * @param setter The alphabet setter to exercise.
+     */
+    private static void assertReselectAlphabet(final CodecPolicy policy, final boolean useHex, final BiConsumer<Base32.Builder, Boolean> setter) {
+        final Base32.Builder builder = Base32.builder().setDecodingPolicy(policy);
+        setter.accept(builder, useHex);
+        final String lowercase = useHex ? "co======" : "my======";
+        final byte alias = (byte) lowercase.charAt(0);
+        final byte[] custom = builder.getDecodeTable().clone();
+        custom['!'] = 0;
+        custom[alias] = -1;
+        final Base32 previous = builder.setDecodeTable(custom).get();
+        setter.accept(builder, useHex);
+        final Base32 reset = builder.get();
+        assertTrue(previous.isInAlphabet((byte) '!'));
+        assertFalse(previous.isInAlphabet(alias));
+        assertFalse(reset.isInAlphabet((byte) '!'));
+        assertTrue(reset.isInAlphabet(alias));
+        assertAlphabet(reset, useHex ? BASE32HEX_TEST_CASES : BASE32_TEST_CASES);
+        if (policy == CodecPolicy.STRICT) {
+            assertThrows(IllegalArgumentException.class, () -> reset.decode(lowercase));
+        } else {
+            assertArrayEquals(new byte[] { 'f' }, reset.decode(lowercase));
         }
     }
 
@@ -614,6 +645,12 @@ class Base32Test {
         assertArrayEquals(data, base32.decode(encoded));
     }
 
+    @ParameterizedTest(name = "{0}, useHex={1}")
+    @CsvSource({ "LENIENT, false", "LENIENT, true", "STRICT, false", "STRICT, true" })
+    void testBuilderSetHexDecodeTableReselectsAlphabet(final CodecPolicy policy, final boolean useHex) {
+        assertReselectAlphabet(policy, useHex, Base32.Builder::setHexDecodeTable);
+    }
+
     @ParameterizedTest
     @EnumSource(CodecPolicy.class)
     void testBuilderSetHexDecodeTableRestoresStandardAlphabet(final CodecPolicy policy) {
@@ -622,6 +659,12 @@ class Base32Test {
         final Base32 standard = builder.setHexDecodeTable(false).get();
         assertAlphabet(standard, BASE32_TEST_CASES);
         assertFalse(standard.isInAlphabet((byte) '0'));
+    }
+
+    @ParameterizedTest(name = "{0}, useHex={1}")
+    @CsvSource({ "LENIENT, false", "LENIENT, true", "STRICT, false", "STRICT, true" })
+    void testBuilderSetHexEncodeTableReselectsAlphabet(final CodecPolicy policy, final boolean useHex) {
+        assertReselectAlphabet(policy, useHex, Base32.Builder::setHexEncodeTable);
     }
 
     @ParameterizedTest
