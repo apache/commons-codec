@@ -70,9 +70,14 @@ public abstract class AbstractBaseNCodecStreamBuilder<T, C extends BaseNCodec, B
     protected abstract C newBaseNCodec();
 
     /**
-     * Sets a BaseNCodec subclass of type C.
+     * Sets the codec for subsequently built streams.
      *
-     * @param baseNCodec A BaseNCodec subclass of type C.
+     * <p>
+     * Passing {@code null} restores the default codec by calling {@link #newBaseNCodec()}. Changing the codec preserves the direction selected
+     * by {@link #setEncode(boolean)} and leaves previously built streams unchanged.
+     * </p>
+     *
+     * @param baseNCodec The codec to use, or {@code null} to restore the default.
      * @return {@code this} instance.
      */
     public B setBaseNCodec(final C baseNCodec) {
