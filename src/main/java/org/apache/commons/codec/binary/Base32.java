@@ -248,10 +248,6 @@ public class Base32 extends BaseNCodec {
     /** Mask used to extract 1 bits, used when decoding final trailing character. */
     private static final long MASK_1_BITS = 0x01L;
 
-    // The static final fields above are used for the original static byte[] methods on Base32.
-    // The private member fields below are used with the new streaming approach, which requires
-    // some state be preserved between calls of encode() and decode().
-
     /**
      * Creates a new {@link Builder} with the standard Base32 alphabet and lenient decoding.
      *
