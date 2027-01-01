@@ -116,18 +116,9 @@ public class Base58 extends BaseNCodec {
             return maxEncodeLength;
         }
 
-        // Overriding the public setter would generate a bridge that can recurse when an existing subclass calls super.setDecodeTable().
         @Override
         Builder setDecodeTableRaw(final byte[] decodeTable) {
-            if (decodeTable == null) {
-                return super.setDecodeTableRaw(toDecodeTable(getEncodeTable()));
-            }
-            for (int i = 0; i < decodeTable.length; i++) {
-                if (decodeTable[i] < -1 || decodeTable[i] >= ENCODING_TABLE_LENGTH) {
-                    throw new IllegalArgumentException("Invalid Base58 decode table value at index " + i + ": " + decodeTable[i]);
-                }
-            }
-            return super.setDecodeTableRaw(decodeTable);
+            return super.setDecodeTableRaw(decodeTable != null ? decodeTable : toDecodeTable(getEncodeTable()));
         }
 
         /**

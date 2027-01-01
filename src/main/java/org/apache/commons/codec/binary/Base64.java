@@ -234,6 +234,16 @@ public class Base64 extends BaseNCodec {
      * See {@link Base64} for configuration defaults, decoding policies, and usage examples.
      * </p>
      *
+     * <p>
+     * Use {@link #setDecodeTable(byte[])} to assign digits from 0 through 63 to input bytes. A value of {@code -1} marks an unmapped byte.
+     * Lenient decoding accepts aliases, stops at padding, and ignores other unmapped bytes. Strict decoding requires the configured encoding alphabet.
+     * </p>
+     *
+     * <p>
+     * Passing {@code null} restores the decode table for the current encoding alphabet. Both built-in alphabets use {@link DecodeTableFormat#MIXED}
+     * by default. Setting the decode table format, the encode table, or the URL-safe option replaces any custom decode table.
+     * </p>
+     *
      * @since 1.17.0
      */
     public static class Builder extends AbstractBuilder<Base64, Builder> {
@@ -254,16 +264,20 @@ public class Base64 extends BaseNCodec {
             return new Base64(this);
         }
 
+        @Override
+        Builder setDecodeTableRaw(final byte[] decodeTable) {
+            return super.setDecodeTableRaw(decodeTable != null ? decodeTable : toDecodeTable(getEncodeTable()));
+        }
+
         /**
-         * Sets the format of the decoding table. This method allows callers to explicitly state whether a standard or URL-safe Base64 decoding is expected. This method
-         * does not modify behavior on encoding operations. For configuration of the encoding behavior, please use {@link #setUrlSafe(boolean)} method.
+         * Sets the built-in decoding table without changing the encoding alphabet.
+         *
          * <p>
-         * By default, the implementation uses the {@link DecodeTableFormat#MIXED} approach, allowing a seamless handling of both
-         * {@link DecodeTableFormat#URL_SAFE} and {@link DecodeTableFormat#STANDARD} base64 in lenient mode. Strict decoding additionally requires each character
-         * to match the configured encoding table.
+         * The default {@link DecodeTableFormat#MIXED} table accepts both standard and URL-safe Base64 in lenient mode. Strict decoding additionally
+         * requires each character to match the configured encoding table.
          * </p>
          *
-         * @param format table format to be used on Base64 decoding. Use {@link DecodeTableFormat#MIXED} or null to reset to the default behavior.
+         * @param format The decoding table format, or {@code null} for {@link DecodeTableFormat#MIXED}.
          * @return {@code this} instance.
          * @since 1.21
          */
@@ -283,7 +297,7 @@ public class Base64 extends BaseNCodec {
         }
 
         /**
-         * Sets the encode table.
+         * Sets the encode table and derives the matching decode table.
          *
          * <p>
          * A table matching the standard alphabet uses the configured padding byte. All other tables omit padding, including the URL-safe table.

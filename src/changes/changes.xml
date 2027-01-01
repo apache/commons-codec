@@ -100,6 +100,7 @@ The <action> type attribute can be add,update,fix,remove.
       <action type="fix" dev="ggregory" due-to="Gary Gregory">Release codec buffers in BaseNCodecInputStream and BaseNCodecOutputStream when the final output is consumed or the stream is closed.</action>
       <action type="fix" dev="ggregory" due-to="Gary Gregory">Prevent BaseNCodecInputStream from looping indefinitely when the underlying stream repeatedly returns zero bytes. Retry once before throwing IOException.</action>
       <action type="fix" dev="ggregory" due-to="Gary Gregory">Clarify in the Base32InputStream and Base64InputStream Javadoc that lenient decoding can leave padding unread or read past the encoded value.</action>
+      <action type="fix" dev="ggregory" due-to="Gary Gregory">Make setDecodeTable(byte[]) reject invalid digits and restore the decode table for the current alphabet on null input in the Base32, Base45, and Base64 builders.</action>
       <!-- ADD -->
       <!-- UPDATE -->
       <action type="update" dev="ggregory" due-to="Gary Gregory">Bump org.apache.commons:commons-parent from 105 to 108.</action>

@@ -37,8 +37,8 @@ import org.apache.commons.codec.EncoderException;
  * This class is thread-safe.
  * </p>
  * <p>
- * The default decoding policy is lenient. Strict decoding rejects trailing bits that cannot be produced by an encoding, including nonzero unused bits and
- * impossible counts of final characters.
+ * The default decoding policy is lenient except for {@link Base45}, which supports only strict decoding. Strict decoding rejects nonzero unused bits
+ * and impossible counts of final characters.
  * </p>
  *
  * <p>
@@ -110,8 +110,8 @@ public abstract class BaseNCodec implements BinaryEncoder, BinaryDecoder {
          * Constructs a new builder for a codec subclass.
          *
          * @param defaultEncodeTable The alphabet indexed by the values to encode, used initially and as the default by this class's encode-table setters.
-         *                           May be null if the subclass supplies an encode table before building the codec. A non-null array is retained without
-         *                           copying and must not be modified after it is passed to this constructor.
+         *                           A subclass that passes {@code null} must supply an alphabet before setting a decode table or building the codec.
+         *                           The builder retains the array without copying it. The caller must leave it unchanged.
          */
         AbstractBuilder(final byte[] defaultEncodeTable) {
             this.defaultEncodeTable = defaultEncodeTable;
@@ -171,23 +171,40 @@ public abstract class BaseNCodec implements BinaryEncoder, BinaryDecoder {
          * Sets the decode table without changing the encode table.
          *
          * <p>
-         * {@link Base16.Builder} accepts digits from 0 through 15 and {@link Base58.Builder} accepts digits from 0 through 57. Both builders accept -1
-         * to mark an invalid input byte. Passing {@code null} to either builder restores the decode table for the current encode alphabet.
+         * Each unsigned input byte indexes the table. An entry is a digit from zero through one less than the alphabet size, or {@code -1} for an
+         * unmapped byte. Bytes outside the table are also unmapped. Multiple bytes may map to the same digit. Strict Base32 and Base64 decoding
+         * additionally requires each digit to use the configured encoding alphabet.
          * </p>
          *
-         * @param decodeTable The decode table, copied before use.
+         * <p>
+         * The builder copies the table and validates it before replacing the previous table. Passing {@code null} restores the decode table for the
+         * current encoding alphabet. Setting the encode table also replaces the decode table.
+         * </p>
+         *
+         * @param decodeTable The decode table, or {@code null} to restore the table for the current alphabet.
          * @return {@code this} instance.
-         * @throws IllegalArgumentException Thrown if an entry is outside the range -1 through 15 for Base16 or -1 through 57 for Base58.
+         * @throws IllegalArgumentException Thrown if an entry is less than {@code -1} or greater than or equal to the alphabet size.
          * @since 1.20.0
          */
         public B setDecodeTable(final byte[] decodeTable) {
-            return setDecodeTableRaw(clone(decodeTable, null));
+            if (decodeTable == null) {
+                return setDecodeTableRaw(null);
+            }
+            final byte[] copy = decodeTable.clone();
+            final int radix = encodeTable.length;
+            for (int i = 0; i < copy.length; i++) {
+                if (copy[i] < -1 || copy[i] >= radix) {
+                    throw new IllegalArgumentException("Invalid Base" + radix + " decode table value at index " + i + ": " + copy[i]);
+                }
+            }
+            return setDecodeTableRaw(copy);
         }
 
         /**
-         * Sets the decode table without copying it.
+         * Sets a trusted decode table without copying it. Builders handle resets here because overriding the public setter can generate a bridge
+         * that calls back into a subclass compiled against the inherited setter.
          *
-         * @param decodeTable The decode table, which the caller must not modify after this call, or {@code null}.
+         * @param decodeTable The table, which the caller must not modify after this call, or {@code null} to restore the table for the current alphabet.
          * @return {@code this} instance.
          */
         B setDecodeTableRaw(final byte[] decodeTable) {
@@ -859,18 +876,17 @@ public abstract class BaseNCodec implements BinaryEncoder, BinaryDecoder {
     abstract void decode(byte[] array, int offset, int length, Context context);
 
     /**
-     * Decodes an Object using the Base-N algorithm. This method is provided in order to satisfy the requirements of the Decoder interface, and will throw a
-     * DecoderException if the supplied object is not of type byte[] or String.
+     * Decodes a {@code byte[]} or {@link String} using this Base-N codec.
      *
      * <p>
      * Uses this instance's decoding policy. Lenient decoding can accept multiple representations of the same bytes. For canonical Base32 or Base64 input,
      * configure {@link CodecPolicy#STRICT}; see the class documentation for examples and guidance on comparing encoded values.
      * </p>
      *
-     * @param obj Object to decode.
-     * @return An object (of type byte[]) containing the binary data which corresponds to the byte[] or String supplied.
-     * @throws DecoderException Thrown if the parameter supplied is not of type byte[].
-     * @throws IllegalArgumentException Thrown when a problem is detected processing data.
+     * @param obj The byte array or string to decode.
+     * @return The decoded {@code byte[]}.
+     * @throws DecoderException         Thrown if the input is neither a {@code byte[]} nor a {@link String}.
+     * @throws IllegalArgumentException Thrown if this codec rejects the input.
      */
     @Override
     public Object decode(final Object obj) throws DecoderException {
@@ -962,12 +978,12 @@ public abstract class BaseNCodec implements BinaryEncoder, BinaryDecoder {
     abstract void encode(byte[] array, int offset, int length, Context context);
 
     /**
-     * Encodes an Object using the Base-N algorithm. This method is provided in order to satisfy the requirements of the Encoder interface, and will throw an
-     * EncoderException if the supplied object is not of type byte[].
+     * Encodes a {@code byte[]} using this Base-N codec.
      *
-     * @param obj Object to encode.
-     * @return An object (of type byte[]) containing the Base-N encoded data which corresponds to the byte[] supplied.
-     * @throws EncoderException Thrown if the parameter supplied is not of type byte[].
+     * @param obj The byte array to encode.
+     * @return The encoded {@code byte[]}.
+     * @throws EncoderException         Thrown if the input is not a {@code byte[]}.
+     * @throws IllegalArgumentException Thrown if this codec cannot encode the input.
      */
     @Override
     public Object encode(final Object obj) throws EncoderException {
@@ -978,13 +994,15 @@ public abstract class BaseNCodec implements BinaryEncoder, BinaryDecoder {
     }
 
     /**
-     * Encodes a byte[] containing binary data, into a String containing characters in the appropriate alphabet. Uses UTF8 encoding.
+     * Encodes binary data and interprets the encoded bytes as UTF-8, like {@link #encodeToString(byte[])}.
+     *
      * <p>
-     * This is a duplicate of {@link #encodeToString(byte[])}; it was merged during refactoring.
+     * Use {@link #encode(byte[])} to preserve the exact bytes if a custom alphabet, padding byte, or line separator can produce invalid UTF-8.
      * </p>
      *
-     * @param array A byte array containing binary data.
-     * @return String containing only character data in the appropriate alphabet.
+     * @param array The binary data to encode, or {@code null}.
+     * @return The encoded string, or {@code null} for null input.
+     * @throws IllegalArgumentException Thrown if this codec cannot encode the input.
      * @since 1.5
      */
     public String encodeAsString(final byte[] array) {
@@ -992,10 +1010,15 @@ public abstract class BaseNCodec implements BinaryEncoder, BinaryDecoder {
     }
 
     /**
-     * Encodes a byte[] containing binary data, into a String containing characters in the Base-N alphabet. Uses UTF8 encoding.
+     * Encodes binary data and interprets the encoded bytes as UTF-8.
      *
-     * @param array A byte array containing binary data.
-     * @return A String containing only Base-N character data.
+     * <p>
+     * Use {@link #encode(byte[])} to preserve the exact bytes if a custom alphabet, padding byte, or line separator can produce invalid UTF-8.
+     * </p>
+     *
+     * @param array The binary data to encode, or {@code null}.
+     * @return The encoded string, or {@code null} for null input.
+     * @throws IllegalArgumentException Thrown if this codec cannot encode the input.
      */
     public String encodeToString(final byte[] array) {
         return StringUtils.newStringUtf8(encode(array));
@@ -1025,7 +1048,8 @@ public abstract class BaseNCodec implements BinaryEncoder, BinaryDecoder {
      * Gets the decoding behavior policy.
      *
      * <p>
-     * The default is lenient. Strict decoding rejects invalid trailing bits and, for Base32 and Base64, noncanonical input as described in this class.
+     * The default is {@link CodecPolicy#LENIENT} except for {@link Base45}, which supports only {@link CodecPolicy#STRICT}.
+     * Strict decoding rejects invalid trailing bits and, for Base32 and Base64, noncanonical input as described in this class.
      * </p>
      *
      * @return The decoding policy.
@@ -1138,17 +1162,14 @@ public abstract class BaseNCodec implements BinaryEncoder, BinaryDecoder {
     }
 
     /**
-     * Reads buffered data into the provided byte[] array, starting at position bPos, up to a maximum of bAvail bytes. Returns how many bytes were actually
-     * extracted.
-     * <p>
-     * Package private for access from I/O streams.
-     * </p>
+     * Copies up to {@code available} bytes of buffered output into {@code b} starting at {@code position}.
      *
      * @param b         byte[] array to extract the buffered data into.
      * @param position  position in byte[] array to start extraction at.
      * @param available amount of bytes we're allowed to extract. We may extract fewer (if fewer are available).
      * @param context   The context to be used.
-     * @return The number of bytes successfully extracted into the provided byte[] array.
+     * @return {@link #EOF} if conversion has finished and no buffered output remains. Otherwise, the number of bytes copied, which can be zero
+     *         if more input is needed or no bytes were requested.
      */
     int readResults(final byte[] b, final int position, final int available, final Context context) {
         if (hasData(context)) {

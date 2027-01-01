@@ -87,7 +87,7 @@ public class Base16 extends BaseNCodec {
          * Constructs a new instance.
          */
         public Builder() {
-            super(null);
+            super(UPPER_CASE_ENCODE_TABLE);
             setEncodeTable(UPPER_CASE_ENCODE_TABLE);
             setEncodedBlockSize(BYTES_PER_ENCODED_BLOCK);
             setUnencodedBlockSize(BYTES_PER_UNENCODED_BLOCK);
@@ -100,18 +100,9 @@ public class Base16 extends BaseNCodec {
             return new Base16(this);
         }
 
-        // Overriding the public setter would generate a bridge that can recurse when an existing subclass calls super.setDecodeTable().
         @Override
         Builder setDecodeTableRaw(final byte[] decodeTable) {
-            if (decodeTable == null) {
-                return super.setDecodeTableRaw(toDecodeTable(getEncodeTable()));
-            }
-            for (int i = 0; i < decodeTable.length; i++) {
-                if (decodeTable[i] < -1 || decodeTable[i] > MASK_4_BITS) {
-                    throw new IllegalArgumentException("Invalid Base16 decode table value at index " + i + ": " + decodeTable[i]);
-                }
-            }
-            return super.setDecodeTableRaw(decodeTable);
+            return super.setDecodeTableRaw(decodeTable != null ? decodeTable : toDecodeTable(getEncodeTable()));
         }
 
         /**

@@ -83,14 +83,12 @@ public class Base45 extends BaseNCodec {
 
     /**
      * Builds {@link Base45} instances.
+     *
      * <p>
-     * To configure a new instance, use a {@link Builder}. For example:
+     * Use {@link #setDecodeTable(byte[])} to assign digits from 0 through 44 to input bytes. Multiple bytes can map to the same digit. Decoding
+     * rejects unmapped bytes, including those marked with {@code -1}. Passing {@code null} restores the decode table for the current alphabet.
+     * Calling {@link #setEncodeTable(byte...)} replaces any custom decode table.
      * </p>
-     *
-     * <pre>
-     *
-     * Base45 base45 = Base45.builder().get();
-     * </pre>
      *
      * @since 1.23.0
      */
@@ -113,6 +111,11 @@ public class Base45 extends BaseNCodec {
             return new Base45(this);
         }
 
+        @Override
+        Builder setDecodeTableRaw(final byte[] decodeTable) {
+            return super.setDecodeTableRaw(decodeTable != null ? decodeTable : toDecodeTable(getEncodeTable()));
+        }
+
         /**
          * Sets the decoding policy. {@link CodecPolicy#STRICT} is the only supported policy.
          *
@@ -129,11 +132,11 @@ public class Base45 extends BaseNCodec {
         }
 
         /**
-         * Sets the encode table and derives the matching decode table, so the codec can always decode its own output.
+         * Sets the encode table and derives the matching decode table.
          *
-         * @param encodeTable The encode table with exactly 45 unique entries, null resets to the default.
+         * @param encodeTable The 45 unique ASCII bytes of the alphabet, or {@code null} to restore the default.
          * @return {@code this} instance.
-         * @throws IllegalArgumentException Thrown if the encode table does not contain exactly 45 unique entries.
+         * @throws IllegalArgumentException Thrown if the encode table does not contain exactly 45 unique ASCII bytes.
          */
         @Override
         public Builder setEncodeTable(final byte... encodeTable) {

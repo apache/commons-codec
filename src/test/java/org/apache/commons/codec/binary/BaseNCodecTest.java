@@ -29,11 +29,15 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.util.Arrays;
+import java.util.stream.Stream;
 
+import org.apache.commons.codec.CodecPolicy;
+import org.apache.commons.codec.binary.BaseNCodec.AbstractBuilder;
 import org.apache.commons.codec.binary.BaseNCodec.Context;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -98,6 +102,39 @@ class BaseNCodecTest {
         assumeTrue(bytes != null, "Cannot allocate array of size: " + size);
     }
 
+    static Stream<Arguments> decodeTableBuilders() {
+        return Stream.of(Arguments.of(16, Base16.builder()), Arguments.of(32, Base32.builder()), Arguments.of(45, Base45.builder()),
+                Arguments.of(58, Base58.builder()), Arguments.of(64, Base64.builder()));
+    }
+
+    /**
+     * Supplies each codec and supported decoding policy with a byte whose first encoded digit is the highest valid digit.
+     * Any remaining digits are zero.
+     *
+     * @return The radix, policy, builder, and input byte for each case.
+     */
+    static Stream<Arguments> decodeTablePolicies() {
+        final Stream.Builder<Arguments> cases = Stream.builder();
+        for (final CodecPolicy policy : CodecPolicy.values()) {
+            cases.add(Arguments.of(16, policy, Base16.builder(), 0xf0));
+            cases.add(Arguments.of(32, policy, Base32.builder(), 0xf8));
+            if (policy == CodecPolicy.STRICT) {
+                cases.add(Arguments.of(45, policy, Base45.builder(), 44));
+            }
+            cases.add(Arguments.of(58, policy, Base58.builder(), 57));
+            cases.add(Arguments.of(64, policy, Base64.builder(), 0xfc));
+        }
+        return cases.build();
+    }
+
+    static Stream<Arguments> decodeTableResetAliases() {
+        return Stream.of(
+                Arguments.of(Base32.builder().setDecodeTable(new byte[0]), "my======", 0x66),
+                Arguments.of(Base32.builder().setHexEncodeTable(true).setDecodeTable(new byte[0]), "co======", 0x66),
+                Arguments.of(Base64.builder().setDecodeTableFormat(Base64.DecodeTableFormat.STANDARD), "-w==", 0xfb),
+                Arguments.of(Base64.builder().setUrlSafe(true).setDecodeTableFormat(Base64.DecodeTableFormat.URL_SAFE), "+w", 0xfb));
+    }
+
     /**
      * Gets the presumed free memory; an estimate of the amount of memory that could be allocated.
      *
@@ -144,6 +181,151 @@ class BaseNCodecTest {
     @Test
     void testBaseNCodec() {
         assertNotNull(codec);
+    }
+
+    @ParameterizedTest(name = "Base{0}")
+    @MethodSource("decodeTableBuilders")
+    void testBuilderSetDecodeTableAliases(final int radix, final AbstractBuilder<? extends BaseNCodec, ?> builder) {
+        final byte[] data = { 0 };
+        final byte[] encoded = builder.get().encode(data);
+        final byte[] table = new byte[256];
+        Arrays.fill(table, (byte) -1);
+        table[encoded[0] & 0xff] = 0;
+        table[128] = (byte) (radix - 1);
+        table[255] = 0;
+        assertSame(builder, builder.setDecodeTable(table));
+        Arrays.fill(table, (byte) -1);
+        final BaseNCodec custom = builder.get();
+        assertTrue(custom.isInAlphabet((byte) 128));
+        assertFalse(custom.isInAlphabet((byte) 127));
+        assertArrayEquals(encoded, custom.encode(data));
+        encoded[0] = (byte) 255;
+        assertArrayEquals(data, custom.decode(encoded));
+    }
+
+    @ParameterizedTest(name = "Base{0} {1}")
+    @MethodSource("decodeTablePolicies")
+    void testBuilderSetDecodeTableCustomAlphabet(final int radix, final CodecPolicy policy, final AbstractBuilder<? extends BaseNCodec, ?> builder,
+            final int value) {
+        final byte[] alphabet = builder.getEncodeTable().clone();
+        alphabet[radix - 1] = '~';
+        builder.setDecodingPolicy(policy).setEncodeTable(alphabet);
+        final byte[] data = { (byte) value };
+        final byte[] encoded = builder.get().encode(data);
+        assertEquals('~', encoded[0]);
+        final byte[] table = new byte[128];
+        Arrays.fill(table, (byte) -1);
+        table[alphabet[0]] = 0;
+        table['~'] = (byte) (radix - 1);
+        table['#'] = (byte) (radix - 1);
+        builder.setDecodeTable(table);
+        final BaseNCodec custom = builder.get();
+        assertTrue(custom.isInAlphabet((byte) '#'));
+        assertArrayEquals(encoded, custom.encode(data));
+        assertArrayEquals(data, custom.decode(encoded));
+        encoded[0] = '#';
+        if (policy == CodecPolicy.STRICT && (radix == 32 || radix == 64)) {
+            assertThrows(IllegalArgumentException.class, () -> custom.decode(encoded));
+        } else {
+            assertArrayEquals(data, custom.decode(encoded));
+        }
+    }
+
+    @ParameterizedTest(name = "Base{0}")
+    @MethodSource("decodeTableBuilders")
+    void testBuilderSetDecodeTableNull(final int radix, final AbstractBuilder<? extends BaseNCodec, ?> builder) {
+        final byte[] data = { 0 };
+        for (final boolean custom : new boolean[] { false, true }) {
+            if (custom) {
+                final byte[] alphabet = builder.getEncodeTable().clone();
+                alphabet[0] = '!';
+                builder.setEncodeTable(alphabet);
+            }
+            final byte[] encoded = builder.get().encode(data);
+            builder.setDecodeTable(new byte[0]);
+            final BaseNCodec previous = builder.get();
+            assertSame(builder, builder.setDecodeTable(null));
+            final BaseNCodec reset = builder.get();
+            assertArrayEquals(encoded, reset.encode(data));
+            assertArrayEquals(data, reset.decode(encoded));
+            assertFalse(previous.isInAlphabet(encoded[0]));
+        }
+    }
+
+    @ParameterizedTest(name = "{1}")
+    @MethodSource("decodeTableResetAliases")
+    void testBuilderSetDecodeTableNullRestoresAliases(final AbstractBuilder<? extends BaseNCodec, ?> builder, final String alias, final int expected) {
+        final BaseNCodec previous = builder.get();
+        assertFalse(previous.isInAlphabet((byte) alias.charAt(0)));
+        builder.setDecodeTable(null);
+        assertArrayEquals(new byte[] { (byte) expected }, builder.get().decode(alias));
+        builder.setDecodingPolicy(CodecPolicy.STRICT);
+        final BaseNCodec strict = builder.get();
+        assertThrows(IllegalArgumentException.class, () -> strict.decode(alias));
+    }
+
+    @ParameterizedTest(name = "Base{0}")
+    @MethodSource("decodeTableBuilders")
+    void testBuilderSetDecodeTableRejectsInvalidValues(final int radix, final AbstractBuilder<? extends BaseNCodec, ?> builder) {
+        final byte[] previous = { 0, (byte) (radix - 1) };
+        builder.setDecodeTable(previous);
+        final byte[] table = new byte[256];
+        Arrays.fill(table, (byte) -1);
+        for (final int digit : new int[] { Byte.MIN_VALUE, -2, radix, Byte.MAX_VALUE }) {
+            table[255] = (byte) digit;
+            assertThrows(IllegalArgumentException.class, () -> builder.setDecodeTable(table), "Digit " + digit);
+            assertArrayEquals(previous, builder.getDecodeTable(), "An invalid table must not replace the previous table");
+        }
+    }
+
+    @ParameterizedTest(name = "Base{0} {1}")
+    @MethodSource("decodeTablePolicies")
+    void testBuilderSetDecodeTableReplacedByAlphabet(final int radix, final CodecPolicy policy, final AbstractBuilder<? extends BaseNCodec, ?> builder,
+            final int value) {
+        builder.setDecodingPolicy(policy).setDecodeTable(new byte[] { 0 });
+        final BaseNCodec previous = builder.get();
+        final byte[] alphabet = builder.getEncodeTable().clone();
+        alphabet[radix - 1] = '~';
+        builder.setEncodeTable(alphabet);
+        final BaseNCodec replacement = builder.get();
+        final byte[] data = { (byte) value };
+        final byte[] encoded = replacement.encode(data);
+        assertEquals('~', encoded[0]);
+        assertArrayEquals(data, replacement.decode(encoded));
+        assertFalse(replacement.isInAlphabet((byte) 0));
+        assertTrue(previous.isInAlphabet((byte) 0));
+        assertFalse(previous.isInAlphabet((byte) '~'));
+    }
+
+    @ParameterizedTest(name = "Base{0} {1}")
+    @MethodSource("decodeTablePolicies")
+    void testBuilderSetDecodeTableUnmappedBytes(final int radix, final CodecPolicy policy, final AbstractBuilder<? extends BaseNCodec, ?> builder,
+            final int value) {
+        final byte[] alphabet = builder.getEncodeTable();
+        final byte[] table = new byte[128];
+        Arrays.fill(table, (byte) -1);
+        table[alphabet[0]] = 0;
+        table[alphabet[radix - 1]] = (byte) (radix - 1);
+        builder.setDecodingPolicy(policy).setDecodeTable(table);
+        final BaseNCodec custom = builder.get();
+        final byte[] data = { (byte) value };
+        final byte[] encoded = custom.encode(data);
+        assertArrayEquals(data, custom.decode(encoded));
+        final byte[] prefixed = new byte[encoded.length + 1];
+        System.arraycopy(encoded, 0, prefixed, 1, encoded.length);
+        for (final int unmapped : new int[] { alphabet[1], table.length }) {
+            final String message = "Unmapped byte " + unmapped;
+            prefixed[0] = (byte) unmapped;
+            assertFalse(custom.isInAlphabet(prefixed[0]), message);
+            if (policy == CodecPolicy.LENIENT && (radix == 32 || radix == 64)) {
+                assertArrayEquals(data, custom.decode(prefixed), message);
+            } else {
+                assertThrows(IllegalArgumentException.class, () -> custom.decode(prefixed), message);
+                // Also replace a digit to keep the encoded length and padding valid.
+                encoded[0] = (byte) unmapped;
+                assertThrows(IllegalArgumentException.class, () -> custom.decode(encoded), message);
+            }
+        }
     }
 
     @Test

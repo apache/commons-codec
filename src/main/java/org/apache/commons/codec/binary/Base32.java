@@ -25,30 +25,23 @@ import org.apache.commons.codec.CodecPolicy;
  * Provides Base32 encoding and decoding as defined by <a href="https://www.ietf.org/rfc/rfc4648.txt">RFC 4648</a>.
  *
  * <p>
- * The class can be parameterized in the following manner with various constructors:
+ * The default encoder uses the Base32 alphabet, {@code '='} padding, and no line breaks. Use {@link Builder} to select Base32 Hex or a custom
+ * alphabet. Positive line lengths are rounded down to a multiple of eight. The default line separator is CRLF.
  * </p>
- * <ul>
- * <li>Whether to use the "base32hex" variant instead of the default "base32"</li>
- * <li>Line length: Default 76. Line length that aren't multiples of 8 will still essentially end up being multiples of 8 in the encoded data.
- * <li>Line separator: Default is CRLF ("\r\n")</li>
- * </ul>
- * <p>
- * This class operates directly on byte streams, and not character streams.
- * </p>
+ *
  * <p>
  * This class is thread-safe.
  * </p>
+ *
  * <p>
- * To configure a new instance, use a {@link Builder}. For example:
+ * The following example selects the Base32 Hex alphabet and strict decoding.
  * </p>
+ *
  * <pre>
  * Base32 base32 = Base32.builder()
- *   .setDecodingPolicy(DecodingPolicy.LENIENT) // default is lenient
- *   .setLineLength(0)                          // default is none
- *   .setLineSeparator('\r', '\n')              // default is CR LF
- *   .setPadding('=')                           // default is '='
- *   .setEncodeTable(customEncodeTable)         // default is RFC 4648 Section 6, Table 3: The Base 32 Alphabet
- *   .get()
+ *     .setHexEncodeTable(true)
+ *     .setDecodingPolicy(CodecPolicy.STRICT)
+ *     .get();
  * </pre>
  *
  * @see Base32InputStream
@@ -62,18 +55,14 @@ public class Base32 extends BaseNCodec {
      * Builds {@link Base32} instances.
      *
      * <p>
-     * To configure a new instance, use a {@link Builder}. For example:
+     * Use {@link #setDecodeTable(byte[])} to assign digits from 0 through 31 to input bytes. A value of {@code -1} marks an unmapped byte.
+     * Lenient decoding accepts aliases, stops at padding, and ignores other unmapped bytes. Strict decoding requires the configured encoding alphabet.
      * </p>
      *
-     * <pre>
-     * Base32 base32 = Base32.builder()
-     *   .setDecodingPolicy(DecodingPolicy.LENIENT) // default is lenient
-     *   .setLineLength(0)                          // default is none
-     *   .setLineSeparator('\r', '\n')              // default is CR LF
-     *   .setPadding('=')                           // default is '='
-     *   .setEncodeTable(customEncodeTable)         // default is RFC 4648 Section 6, Table 3: The Base 32 Alphabet
-     *   .get()
-     * </pre>
+     * <p>
+     * Passing {@code null} restores the decode table for the current alphabet, including case-insensitive decoding for the built-in Base32 and
+     * Base32 Hex alphabets in lenient mode. Selecting an encode table or switching alphabets replaces any custom decode table.
+     * </p>
      *
      * @since 1.17.0
      */
@@ -94,6 +83,11 @@ public class Base32 extends BaseNCodec {
         @Override
         public Base32 get() {
             return new Base32(this);
+        }
+
+        @Override
+        Builder setDecodeTableRaw(final byte[] decodeTable) {
+            return super.setDecodeTableRaw(decodeTable != null ? decodeTable : toDecodeTable(getEncodeTable()));
         }
 
         /**
@@ -245,21 +239,7 @@ public class Base32 extends BaseNCodec {
     // some state be preserved between calls of encode() and decode().
 
     /**
-     * Creates a new Builder.
-     *
-     * <p>
-     * To configure a new instance, use a {@link Builder}. For example:
-     * </p>
-     *
-     * <pre>
-     * Base32 base32 = Base32.builder()
-     *   .setDecodingPolicy(DecodingPolicy.LENIENT) // default is lenient
-     *   .setLineLength(0)                          // default is none
-     *   .setLineSeparator('\r', '\n')              // default is CR LF
-     *   .setPadding('=')                           // default is '='
-     *   .setEncodeTable(customEncodeTable)         // default is RFC 4648 Section 6, Table 3: The Base 32 Alphabet
-     *   .get()
-     * </pre>
+     * Creates a new {@link Builder} with the standard Base32 alphabet and lenient decoding.
      *
      * @return A new Builder.
      * @since 1.17.0
