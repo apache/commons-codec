@@ -77,8 +77,8 @@ class Base32Test {
     // @formatter:off
     private static final String[] BASE32_IMPOSSIBLE_CASES_CHUNKED = {
         "M2======\r\n",
-        "MZX0====\r\n",
-        "MZXW0===\r\n",
+        "MZXE====\r\n",
+        "MZXWB===\r\n",
         "MZXW6Y2=\r\n",
         "MZXW6YTBO2======\r\n"
     };
