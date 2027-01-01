@@ -562,6 +562,19 @@ class Base32InputStreamTest {
     }
 
     @ParameterizedTest(name = "{0}")
+    @MethodSource("org.apache.commons.codec.binary.Base32TestData#highBitStrictDecodingCases")
+    void testHighBitStrictDecoding(final Base32 strict, final byte[] decoded, final byte[] encoded, final byte[] invalid) throws IOException {
+        final Base32InputStream.Builder builder = Base32InputStream.builder().setBaseNCodec(strict);
+        try (Base32InputStream in = builder.setInputStream(oneByteAtATime(encoded)).get()) {
+            assertSingleByteReads(decoded, in);
+        }
+        try (Base32InputStream in = builder.setInputStream(oneByteAtATime(invalid)).get()) {
+            final IOException ex = assertThrows(IOException.class, () -> IOUtils.toByteArray(in));
+            assertTrue(ex.getCause() instanceof IllegalArgumentException);
+        }
+    }
+
+    @ParameterizedTest(name = "{0}")
     @MethodSource("org.apache.commons.codec.binary.Base32TestData#invalidMultilineCases")
     void testInvalidMultilineStrictDecoding(final String encoded, final int lineLength, final String separator) throws IOException {
         final Base32 strict = Base32TestData.strictCodec(lineLength, separator);

@@ -74,6 +74,37 @@ public class Base32TestData {
     }
 
     /**
+     * Supplies canonical encodings with high-bit alphabet digits or line separators and a noncanonical variant of each.
+     *
+     * @return The strict codec, decoded bytes, canonical encoding, and input that strict decoding must reject.
+     */
+    static Stream<Arguments> highBitStrictDecodingCases() {
+        // The byte 0xf8 encodes as digits 31 and 0. Keep '7' as a decoding alias for digit 31.
+        final byte[] alphabet = StringUtils.getBytesUsAscii(BASE32_ALPHABET);
+        alphabet[0] = (byte) 0x80;
+        alphabet[31] = (byte) 0xff;
+        final Base32.Builder builder = Base32.builder().setEncodeTable(alphabet).setDecodingPolicy(CodecPolicy.STRICT);
+        final byte[] decodeTable = builder.getDecodeTable().clone();
+        decodeTable['7'] = 31;
+        final Base32 custom = builder.setDecodeTable(decodeTable).get();
+        final byte[] encoded = { (byte) 0xff, (byte) 0x80, '=', '=', '=', '=', '=', '=' };
+        final byte[] withAlias = encoded.clone();
+        withAlias[0] = '7';
+
+        // The short final line requires recognizing the separator before reaching the configured line length.
+        final byte[] separator = { (byte) 0x80, (byte) 0xff };
+        final Base32 chunked = Base32.builder().setLineLength(16).setLineSeparator(separator).setDecodingPolicy(CodecPolicy.STRICT).get();
+        final byte[] firstLine = ArrayUtils.addAll(StringUtils.getBytesUsAscii("JBSWY3DPEBLW64TM"), separator);
+        final byte[] lastLine = ArrayUtils.addAll(StringUtils.getBytesUsAscii("MQ======"), separator);
+        final byte[] multiline = ArrayUtils.addAll(firstLine, lastLine);
+        final byte[] wrongSeparator = multiline.clone();
+        wrongSeparator[wrongSeparator.length - 1] = 0x7f;
+        return Stream.of(
+                Arguments.of(Named.of("High-bit alphabet", custom), new byte[] { (byte) 0xf8 }, encoded, withAlias),
+                Arguments.of(Named.of("High-bit line separator", chunked), StringUtils.getBytesUsAscii(STRING_FIXTURE), multiline, wrongSeparator));
+    }
+
+    /**
      * Supplies otherwise valid Base32 data with missing, misplaced, or incorrect line separators.
      *
      * @return The malformed input, requested line length, and expected separator.

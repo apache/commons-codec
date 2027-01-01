@@ -320,6 +320,27 @@ class Base32OutputStreamTest extends AbstractBaseNOutputStreamTest {
     }
 
     @ParameterizedTest(name = "{0}")
+    @MethodSource("org.apache.commons.codec.binary.Base32TestData#highBitStrictDecodingCases")
+    void testHighBitStrictDecoding(final Base32 strict, final byte[] decoded, final byte[] encoded, final byte[] invalid) throws IOException {
+        final ByteArrayOutputStream sink = new ByteArrayOutputStream();
+        final Base32OutputStream.Builder builder = Base32OutputStream.builder().setOutputStream(sink).setEncode(false).setBaseNCodec(strict);
+        try (Base32OutputStream out = builder.get()) {
+            for (final byte value : encoded) {
+                out.write(value);
+            }
+        }
+        assertArrayEquals(decoded, sink.toByteArray());
+        sink.reset();
+        try (Base32OutputStream out = builder.get()) {
+            final IOException ex = assertThrows(IOException.class, () -> {
+                out.write(invalid);
+                out.eof();
+            });
+            assertTrue(ex.getCause() instanceof IllegalArgumentException);
+        }
+    }
+
+    @ParameterizedTest(name = "{0}")
     @MethodSource("org.apache.commons.codec.binary.Base32TestData#invalidMultilineCases")
     void testInvalidMultilineStrictDecoding(final String encoded, final int lineLength, final String separator) throws IOException {
         final Base32 strict = Base32TestData.strictCodec(lineLength, separator);

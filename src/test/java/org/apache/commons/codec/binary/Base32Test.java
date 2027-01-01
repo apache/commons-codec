@@ -788,6 +788,14 @@ class Base32Test {
         assertThrows(IllegalArgumentException.class, () -> strict.decode(withTrailingData));
     }
 
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("org.apache.commons.codec.binary.Base32TestData#highBitStrictDecodingCases")
+    void testHighBitStrictDecoding(final Base32 strict, final byte[] decoded, final byte[] encoded, final byte[] invalid) {
+        assertArrayEquals(encoded, strict.encode(decoded));
+        assertArrayEquals(decoded, strict.decode(encoded));
+        assertThrows(IllegalArgumentException.class, () -> strict.decode(invalid));
+    }
+
     @Test
     void testIsInAlphabet() {
         // invalid bounds
