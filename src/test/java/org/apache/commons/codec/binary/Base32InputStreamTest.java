@@ -540,6 +540,28 @@ class Base32InputStreamTest {
     }
 
     @ParameterizedTest(name = "{0}")
+    @MethodSource("org.apache.commons.codec.binary.Base32TestData#highBitPaddingCases")
+    void testHighBitPadding(final Base32.Builder builder, final byte[] decoded, final byte[] encoded, final byte[] withTrailingData) throws IOException {
+        final Base32 lenient = builder.get();
+        try (Base32InputStream in = Base32InputStream.builder().setByteArray(decoded).setEncode(true).setBaseNCodec(lenient).get()) {
+            assertSingleByteReads(encoded, in);
+        }
+        final InputStream source = oneByteAtATime(withTrailingData);
+        try (Base32InputStream in = Base32InputStream.builder().setInputStream(source).setBaseNCodec(lenient).get()) {
+            assertSingleByteReads(decoded, in);
+            assertEquals(3, withTrailingData.length - source.available(), "Only MY and the first padding byte should be consumed");
+        }
+        final Base32 strict = builder.setDecodingPolicy(CodecPolicy.STRICT).get();
+        try (Base32InputStream in = Base32InputStream.builder().setInputStream(oneByteAtATime(encoded)).setBaseNCodec(strict).get()) {
+            assertSingleByteReads(decoded, in);
+        }
+        try (Base32InputStream in = Base32InputStream.builder().setByteArray(withTrailingData).setBaseNCodec(strict).get()) {
+            final IOException ex = assertThrows(IOException.class, () -> IOUtils.toByteArray(in));
+            assertTrue(ex.getCause() instanceof IllegalArgumentException);
+        }
+    }
+
+    @ParameterizedTest(name = "{0}")
     @MethodSource("org.apache.commons.codec.binary.Base32TestData#invalidMultilineCases")
     void testInvalidMultilineStrictDecoding(final String encoded, final int lineLength, final String separator) throws IOException {
         final Base32 strict = Base32TestData.strictCodec(lineLength, separator);

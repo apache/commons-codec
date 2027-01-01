@@ -20,6 +20,7 @@ package org.apache.commons.codec.binary;
 import java.util.stream.Stream;
 
 import org.apache.commons.codec.CodecPolicy;
+import org.apache.commons.lang3.ArrayUtils;
 import org.junit.jupiter.api.Named;
 import org.junit.jupiter.params.provider.Arguments;
 
@@ -32,6 +33,20 @@ public class Base32TestData {
 
     static final String BASE32_FIXTURE = "JBSWY3DPEBLW64TMMQ======\r\n";
 //  static final String BASE32HEX_FIXTURE = "91IMOR3F41BMUSJCCG======";
+
+    /**
+     * Supplies the encoding of {@code f} with a high-bit padding byte, both alone and followed by the unpadded encoding of {@code fooba}.
+     *
+     * @return A fresh builder, the original byte, the padded block, and the block with trailing data.
+     */
+    static Stream<Arguments> highBitPaddingCases() {
+        return Stream.of(0x80, 0xff).map(value -> {
+            final byte pad = value.byteValue();
+            final byte[] encoded = { 'M', 'Y', pad, pad, pad, pad, pad, pad };
+            final byte[] withTrailingData = ArrayUtils.addAll(encoded, StringUtils.getBytesUsAscii("MZXW6YTB"));
+            return Arguments.of(Named.of("0x" + Integer.toHexString(value), Base32.builder().setPadding(pad)), new byte[] { 'f' }, encoded, withTrailingData);
+        });
+    }
 
     /**
      * Supplies otherwise valid Base32 data with missing, misplaced, or incorrect line separators.

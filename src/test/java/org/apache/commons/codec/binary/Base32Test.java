@@ -702,6 +702,18 @@ class Base32Test {
         assertArrayEquals(StringUtils.getBytesUsAscii(expected), Arrays.copyOf(context.buffer, context.pos));
     }
 
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("org.apache.commons.codec.binary.Base32TestData#highBitPaddingCases")
+    void testHighBitPadding(final Base32.Builder builder, final byte[] decoded, final byte[] encoded, final byte[] withTrailingData) {
+        final Base32 lenient = builder.get();
+        assertArrayEquals(encoded, lenient.encode(decoded));
+        assertArrayEquals(decoded, lenient.decode(encoded));
+        assertArrayEquals(decoded, lenient.decode(withTrailingData));
+        final Base32 strict = builder.setDecodingPolicy(CodecPolicy.STRICT).get();
+        assertArrayEquals(decoded, strict.decode(encoded));
+        assertThrows(IllegalArgumentException.class, () -> strict.decode(withTrailingData));
+    }
+
     @Test
     void testIsInAlphabet() {
         // invalid bounds

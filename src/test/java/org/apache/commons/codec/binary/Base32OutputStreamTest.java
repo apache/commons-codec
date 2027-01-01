@@ -288,6 +288,38 @@ class Base32OutputStreamTest extends AbstractBaseNOutputStreamTest {
     }
 
     @ParameterizedTest(name = "{0}")
+    @MethodSource("org.apache.commons.codec.binary.Base32TestData#highBitPaddingCases")
+    void testHighBitPadding(final Base32.Builder builder, final byte[] decoded, final byte[] encoded, final byte[] withTrailingData) throws IOException {
+        final Base32 lenient = builder.get();
+        final ByteArrayOutputStream sink = new ByteArrayOutputStream();
+        try (Base32OutputStream out = Base32OutputStream.builder().setOutputStream(sink).setBaseNCodec(lenient).get()) {
+            out.write(decoded);
+        }
+        assertArrayEquals(encoded, sink.toByteArray());
+        sink.reset();
+        try (Base32OutputStream out = Base32OutputStream.builder().setOutputStream(sink).setEncode(false).setBaseNCodec(lenient).get()) {
+            for (final byte value : withTrailingData) {
+                out.write(value);
+            }
+        }
+        assertArrayEquals(decoded, sink.toByteArray());
+        final Base32 strict = builder.setDecodingPolicy(CodecPolicy.STRICT).get();
+        sink.reset();
+        try (Base32OutputStream out = Base32OutputStream.builder().setOutputStream(sink).setEncode(false).setBaseNCodec(strict).get()) {
+            out.write(encoded);
+        }
+        assertArrayEquals(decoded, sink.toByteArray());
+        sink.reset();
+        try (Base32OutputStream out = Base32OutputStream.builder().setOutputStream(sink).setEncode(false).setBaseNCodec(strict).get()) {
+            final IOException ex = assertThrows(IOException.class, () -> {
+                out.write(withTrailingData);
+                out.eof();
+            });
+            assertTrue(ex.getCause() instanceof IllegalArgumentException);
+        }
+    }
+
+    @ParameterizedTest(name = "{0}")
     @MethodSource("org.apache.commons.codec.binary.Base32TestData#invalidMultilineCases")
     void testInvalidMultilineStrictDecoding(final String encoded, final int lineLength, final String separator) throws IOException {
         final Base32 strict = Base32TestData.strictCodec(lineLength, separator);
