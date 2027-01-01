@@ -42,29 +42,6 @@ class Base32OutputStreamTest extends AbstractBaseNOutputStreamTest {
 
     private static final byte[] LF = {(byte) '\n'};
 
-//    /**
-//     * Test the Base32OutputStream implementation against the special NPE inducing input
-//     * identified in the CODEC-98 bug.
-//     *
-//     * @throws Exception Thrown for some failure scenarios.
-//     */
-//    @Test
-//    void testCodec98NPE() throws Exception {
-//        byte[] codec98 = StringUtils.getBytesUtf8(Base32TestData.CODEC_98_NPE);
-//        byte[] codec98_1024 = new byte[1024];
-//        System.arraycopy(codec98, 0, codec98_1024, 0, codec98.length);
-//        ByteArrayOutputStream data = new ByteArrayOutputStream(1024);
-//        Base32OutputStream stream = new Base32OutputStream(data, false);
-//        stream.write(codec98_1024, 0, 1024);
-//        stream.close();
-//
-//        byte[] decodedBytes = data.toByteArray();
-//        String decoded = StringUtils.newStringUtf8(decodedBytes);
-//        assertEquals(
-//            "codec-98 NPE Base32OutputStream", Base32TestData.CODEC_98_NPE_DECODED, decoded
-//        );
-//    }
-
     /**
      * Creates a strict decoder using the stream constructor that accepts line settings.
      */
@@ -119,17 +96,6 @@ class Base32OutputStreamTest extends AbstractBaseNOutputStreamTest {
         byte[] decoded = StringUtils.getBytesUtf8(Base32TestData.STRING_FIXTURE);
         testByChunk(encoded, decoded, BaseNCodec.MIME_CHUNK_SIZE, CR_LF);
 
-//        // Single Byte test.
-//        encoded = StringUtils.getBytesUtf8("AA==\r\n");
-//        decoded = new byte[]{(byte) 0};
-//        testByChunk(encoded, decoded, Base32.MIME_CHUNK_SIZE, CRLF);
-
-//        // Single Line test.
-//        String singleLine = Base32TestData.ENCODED_64_CHARS_PER_LINE.replaceAll("\n", "");
-//        encoded = StringUtils.getBytesUtf8(singleLine);
-//        decoded = Base32TestData.DECODED;
-//        testByChunk(encoded, decoded, 0, LF);
-
         // test random data of sizes 0 through 150
         final BaseNCodec codec = new Base32();
         for (int i = 0; i <= 150; i++) {
@@ -152,17 +118,6 @@ class Base32OutputStreamTest extends AbstractBaseNOutputStreamTest {
         byte[] encoded = StringUtils.getBytesUtf8(Base32TestData.BASE32_FIXTURE);
         byte[] decoded = StringUtils.getBytesUtf8(Base32TestData.STRING_FIXTURE);
         testByteByByte(encoded, decoded, 76, CR_LF);
-
-//        // Single Byte test.
-//        encoded = StringUtils.getBytesUtf8("AA==\r\n");
-//        decoded = new byte[]{(byte) 0};
-//        testByteByByte(encoded, decoded, 76, CRLF);
-
-//        // Single Line test.
-//        String singleLine = Base32TestData.ENCODED_64_CHARS_PER_LINE.replaceAll("\n", "");
-//        encoded = StringUtils.getBytesUtf8(singleLine);
-//        decoded = Base32TestData.DECODED;
-//        testByteByByte(encoded, decoded, 0, LF);
 
         // test random data of sizes 0 through 150
         final BaseNCodec codec = new Base32();

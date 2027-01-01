@@ -121,72 +121,6 @@ class Base32InputStreamTest {
         testBase32EmptyInputStream(BaseNCodec.MIME_CHUNK_SIZE);
     }
 
-    // /**
-    // * Test for the CODEC-101 bug: InputStream.read(byte[]) should never return 0
-    // * because Java's built-in InputStreamReader hates that.
-    // *
-    // * @throws Exception Thrown for some failure scenarios.
-    // */
-    // @Test
-    // void testCodec101() throws Exception {
-    // byte[] codec101 = StringUtils.getBytesUtf8(Base32TestData.CODEC_101_MULTIPLE_OF_3);
-    // ByteArrayInputStream bais = new ByteArrayInputStream(codec101);
-    // Base32InputStream in = new Base32InputStream(bais);
-    // byte[] result = new byte[8192];
-    // int c = in.read(result);
-    // assertTrue("Codec101: First read successful [c=" + c + "]", c > 0);
-    //
-    // c = in.read(result);
-    // assertTrue("Codec101: Second read should report end-of-stream [c=" + c + "]", c < 0);
-    // }
-
-    /**
-     * Another test for the CODEC-101 bug: In commons-codec-1.4 this test shows InputStreamReader explicitly hating an
-     * InputStream.read(byte[]) return of 0:
-     *
-     * java.io.IOException: Underlying input stream returned zero bytes at sun.nio.cs.StreamDecoder.readBytes(StreamDecoder.java:268) at
-     * sun.nio.cs.StreamDecoder.implRead(StreamDecoder.java:306) at sun.nio.cs.StreamDecoder.read(StreamDecoder.java:158) at
-     * java.io.InputStreamReader.read(InputStreamReader.java:167) at java.io.BufferedReader.fill(BufferedReader.java:136) at
-     * java.io.BufferedReader.readLine(BufferedReader.java:299) at java.io.BufferedReader.readLine(BufferedReader.java:362) at
-     * org.apache.commons.codec.binary.Base32InputStreamTest.testInputStreamReader(Base32InputStreamTest.java:75)
-     *
-     * But in commons-codec-1.5 it's fixed. :-)
-     *
-     * @throws Exception
-     *             Thrown for some failure scenarios.
-     */
-    // @Test
-    // void testInputStreamReader() throws Exception {
-    // byte[] codec101 = StringUtils.getBytesUtf8(Base32TestData.CODEC_101_MULTIPLE_OF_3);
-    // ByteArrayInputStream bais = new ByteArrayInputStream(codec101);
-    // Base32InputStream in = new Base32InputStream(bais);
-    // InputStreamReader isr = new InputStreamReader(in);
-    // BufferedReader br = new BufferedReader(isr);
-    // String line = br.readLine();
-    // assertNotNull("Codec101:  InputStreamReader works!", line);
-    // }
-
-    /**
-     * Test the Base32InputStream implementation against the special NPE inducing input identified in the CODEC-98 bug.
-     *
-     * @throws Exception
-     *             Thrown for some failure scenarios.
-     */
-    // @Test
-    // void testCodec98NPE() throws Exception {
-    // byte[] codec98 = StringUtils.getBytesUtf8(Base32TestData.CODEC_98_NPE);
-    // ByteArrayInputStream data = new ByteArrayInputStream(codec98);
-    // Base32InputStream stream = new Base32InputStream(data);
-    //
-    // // This line causes an NPE in commons-codec-1.4.jar:
-    // byte[] decodedBytes = Base32TestData.streamToBytes(stream, new byte[1024]);
-    //
-    // String decoded = StringUtils.newStringUtf8(decodedBytes);
-    // assertEquals(
-    // "codec-98 NPE Base32InputStream", Base32TestData.CODEC_98_NPE_DECODED, decoded
-    // );
-    // }
-
     /**
      * Tests the Base32InputStream implementation against empty input.
      *
@@ -216,17 +150,6 @@ class Base32InputStreamTest {
         decoded = new byte[] { (byte) 0 };
         testByChunk(encoded, decoded, BaseNCodec.MIME_CHUNK_SIZE, CRLF);
 
-        // // OpenSSL interop test.
-        // encoded = StringUtils.getBytesUtf8(Base32TestData.ENCODED_32_CHARS_PER_LINE);
-        // decoded = Base32TestData.DECODED;
-        // testByChunk(encoded, decoded, Base32.PEM_CHUNK_SIZE, LF);
-        //
-        // // Single Line test.
-        // String singleLine = Base32TestData.ENCODED_32_CHARS_PER_LINE.replaceAll("\n", "");
-        // encoded = StringUtils.getBytesUtf8(singleLine);
-        // decoded = Base32TestData.DECODED;
-        // testByChunk(encoded, decoded, 0, LF);
-
         // test random data of sizes 0 through 150
         final BaseNCodec codec = new Base32();
         for (int i = 0; i <= 150; i++) {
@@ -254,12 +177,6 @@ class Base32InputStreamTest {
         encoded = StringUtils.getBytesUtf8("AA======\r\n");
         decoded = new byte[] { (byte) 0 };
         testByteByByte(encoded, decoded, BaseNCodec.MIME_CHUNK_SIZE, CRLF);
-
-        // // Single Line test.
-        // String singleLine = Base32TestData.ENCODED_32_CHARS_PER_LINE.replaceAll("\n", "");
-        // encoded = StringUtils.getBytesUtf8(singleLine);
-        // decoded = Base32TestData.DECODED;
-        // testByteByByte(encoded, decoded, 0, LF);
 
         // test random data of sizes 0 through 150
         final BaseNCodec codec = new Base32();
