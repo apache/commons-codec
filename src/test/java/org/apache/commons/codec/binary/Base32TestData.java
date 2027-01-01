@@ -191,14 +191,23 @@ public class Base32TestData {
 
     /**
      * Supplies both directions for the stream constructors with a line length rounded down to eight.
+     * A null separator selects CRLF and an empty separator disables chunking.
      *
      * @return The encode flag, requested line length, separator, input bytes, and expected output bytes.
      */
     static Stream<Arguments> streamConstructorLineCases() {
         final byte[] plain = StringUtils.getBytesUsAscii("foobar");
-        final byte[] encoded = StringUtils.getBytesUsAscii("MZXW6YTB!?OI======!?");
         final byte[] separator = StringUtils.getBytesUsAscii("!?");
-        return Stream.of(Arguments.of(true, 10, separator, plain, encoded), Arguments.of(false, 10, separator, encoded, plain));
+        final byte[] custom = StringUtils.getBytesUsAscii("MZXW6YTB!?OI======!?");
+        final byte[] crlf = StringUtils.getBytesUsAscii("MZXW6YTB\r\nOI======\r\n");
+        final byte[] unchunked = StringUtils.getBytesUsAscii("MZXW6YTBOI======");
+        return Stream.of(
+                Arguments.of(true, 10, separator, plain, custom),
+                Arguments.of(false, 10, separator, custom, plain),
+                Arguments.of(true, 10, null, plain, crlf),
+                Arguments.of(false, 10, null, crlf, plain),
+                Arguments.of(true, 10, ArrayUtils.EMPTY_BYTE_ARRAY, plain, unchunked),
+                Arguments.of(false, 10, ArrayUtils.EMPTY_BYTE_ARRAY, unchunked, plain));
     }
 
     /**

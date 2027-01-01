@@ -304,7 +304,7 @@ class Base32InputStreamTest {
         }
     }
 
-    @ParameterizedTest(name = "encode={0}")
+    @ParameterizedTest(name = "encode={0}, separator={2}")
     @MethodSource("org.apache.commons.codec.binary.Base32TestData#streamConstructorLineCases")
     void testConstructorWithLineSettings(final boolean encode, final int lineLength, final byte[] separator, final byte[] input, final byte[] expected)
             throws IOException {
@@ -314,7 +314,7 @@ class Base32InputStreamTest {
         }
     }
 
-    @ParameterizedTest(name = "encode={0}")
+    @ParameterizedTest(name = "encode={0}, separator={2}")
     @MethodSource("org.apache.commons.codec.binary.Base32TestData#streamConstructorLineCases")
     void testConstructorWithPolicy(final boolean encode, final int lineLength, final byte[] separator, final byte[] input, final byte[] expected)
             throws IOException {
