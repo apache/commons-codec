@@ -326,6 +326,18 @@ class Base32InputStreamTest {
         }
     }
 
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("org.apache.commons.codec.binary.Base32TestData#customAlphabetDigitCases")
+    void testCustomAlphabetDigit(final Base32 codec, final byte[] decoded, final byte[] encoded) throws IOException {
+        final Base32InputStream.Builder builder = Base32InputStream.builder().setBaseNCodec(codec);
+        try (Base32InputStream in = builder.setEncode(true).setByteArray(decoded).get()) {
+            assertSingleByteReads(encoded, in);
+        }
+        try (Base32InputStream in = builder.setEncode(false).setInputStream(oneByteAtATime(encoded)).get()) {
+            assertSingleByteReads(decoded, in);
+        }
+    }
+
     /**
      * Tests markSupported.
      *

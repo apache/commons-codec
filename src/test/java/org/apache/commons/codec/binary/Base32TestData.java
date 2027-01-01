@@ -60,6 +60,25 @@ public class Base32TestData {
     }
 
     /**
+     * Supplies custom alphabets that replace {@code M} with {@code =} or whitespace. The encoding of {@code f} starts with that digit and uses
+     * {@code %} for padding.
+     *
+     * @return The codec under each decoding policy, the original byte, and its expected encoding.
+     */
+    static Stream<Arguments> customAlphabetDigitCases() {
+        final Stream.Builder<Arguments> cases = Stream.builder();
+        for (final CodecPolicy policy : CodecPolicy.values()) {
+            for (final char digit : new char[] { '=', ' ', '\t', '\r', '\n' }) {
+                final byte[] alphabet = StringUtils.getBytesUsAscii(BASE32_ALPHABET.replace('M', digit));
+                final Base32 codec = Base32.builder().setEncodeTable(alphabet).setPadding((byte) '%').setDecodingPolicy(policy).get();
+                final byte[] encoded = StringUtils.getBytesUsAscii(digit + "Y%%%%%%");
+                cases.add(Arguments.of(Named.of(policy + ", digit=0x" + Integer.toHexString(digit), codec), new byte[] { 'f' }, encoded));
+            }
+        }
+        return cases.build();
+    }
+
+    /**
      * Supplies the encoding of {@code f} with a high-bit padding byte, both alone and followed by the unpadded encoding of {@code fooba}.
      *
      * @return A fresh builder, the original byte, the padded block, and the block with trailing data.

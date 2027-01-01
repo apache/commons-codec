@@ -779,6 +779,15 @@ class Base32Test {
         assertEquals(encoded.length, codec.getEncodedLength(input));
     }
 
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("org.apache.commons.codec.binary.Base32TestData#customAlphabetDigitCases")
+    void testCustomAlphabetDigit(final Base32 codec, final byte[] decoded, final byte[] encoded) {
+        assertTrue(codec.isInAlphabet(encoded[0]));
+        assertFalse(codec.isInAlphabet((byte) 'M'));
+        assertArrayEquals(encoded, codec.encode(decoded));
+        assertArrayEquals(decoded, codec.decode(encoded));
+    }
+
     /**
      * Test encode and decode of empty byte array.
      */

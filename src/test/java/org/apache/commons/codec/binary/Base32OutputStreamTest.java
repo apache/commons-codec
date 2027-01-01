@@ -281,6 +281,24 @@ class Base32OutputStreamTest extends AbstractBaseNOutputStreamTest {
         }
     }
 
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("org.apache.commons.codec.binary.Base32TestData#customAlphabetDigitCases")
+    void testCustomAlphabetDigit(final Base32 codec, final byte[] decoded, final byte[] encoded) throws IOException {
+        final ByteArrayOutputStream sink = new ByteArrayOutputStream();
+        final Base32OutputStream.Builder builder = Base32OutputStream.builder().setOutputStream(sink).setBaseNCodec(codec);
+        try (Base32OutputStream out = builder.setEncode(true).get()) {
+            out.write(decoded);
+        }
+        assertArrayEquals(encoded, sink.toByteArray());
+        sink.reset();
+        try (Base32OutputStream out = builder.setEncode(false).get()) {
+            for (final byte value : encoded) {
+                out.write(value);
+            }
+        }
+        assertArrayEquals(decoded, sink.toByteArray());
+    }
+
     @ParameterizedTest(name = "useBuilder={0}")
     @ValueSource(booleans = { false, true })
     void testDefaultEncoding(final boolean useBuilder) throws IOException {
