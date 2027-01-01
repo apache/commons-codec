@@ -127,6 +127,8 @@ class Base32Test {
         }
     }
 
+    private static final String BASE32HEX_ALPHABET = "0123456789ABCDEFGHIJKLMNOPQRSTUV";
+
     // @formatter:off
     private static final String [][] BASE32HEX_TEST_CASES = { // RFC 4648
         { ""       , "" },
@@ -255,12 +257,11 @@ class Base32Test {
      * @return The decoding policy, Hex selection, canonical digit, and five-bit value.
      */
     static Stream<Arguments> lowercaseDigitCases() {
-        final String hexAlphabet = "0123456789ABCDEFGHIJKLMNOPQRSTUV";
         final Stream.Builder<Arguments> cases = Stream.builder();
         for (final CodecPolicy policy : CodecPolicy.values()) {
             for (int value = 0; value < 32; value++) {
                 cases.add(Arguments.of(policy, false, Base32TestData.BASE32_ALPHABET.charAt(value), value));
-                cases.add(Arguments.of(policy, true, hexAlphabet.charAt(value), value));
+                cases.add(Arguments.of(policy, true, BASE32HEX_ALPHABET.charAt(value), value));
             }
         }
         return cases.build();
@@ -528,6 +529,21 @@ class Base32Test {
         final Base32 reset = builder.setDecodeTable(null).get();
         assertSame(builtIn, reset.decodeTable);
         assertFalse(reset.isInAlphabet((byte) '!'));
+    }
+
+    @ParameterizedTest(name = "{0}, useHex={1}")
+    @CsvSource({ "LENIENT, false", "LENIENT, true", "STRICT, false", "STRICT, true" })
+    void testBuilderSetEncodeTableBuiltInAlphabetCopy(final CodecPolicy policy, final boolean useHex) {
+        final String alphabet = useHex ? BASE32HEX_ALPHABET : Base32TestData.BASE32_ALPHABET;
+        final Base32 codec = Base32.builder().setDecodingPolicy(policy).setEncodeTable(StringUtils.getBytesUsAscii(alphabet)).get();
+        assertAlphabet(codec, useHex ? BASE32HEX_TEST_CASES : BASE32_TEST_CASES);
+        final String lowercase = alphabet.toLowerCase(Locale.ROOT);
+        assertTrue(codec.isInAlphabet(lowercase));
+        if (policy == CodecPolicy.STRICT) {
+            assertThrows(IllegalArgumentException.class, () -> codec.decode(lowercase));
+        } else {
+            assertArrayEquals(codec.decode(alphabet), codec.decode(lowercase));
+        }
     }
 
     @ParameterizedTest
