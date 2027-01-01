@@ -20,7 +20,6 @@ package org.apache.commons.codec.binary;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -259,6 +258,30 @@ class Base32Test {
         } else {
             assertArrayEquals(new byte[] { 'f' }, reset.decode(lowercase));
         }
+    }
+
+    /**
+     * Supplies Base32 constructors for an input that encodes to 32 digits followed by a padded block.
+     *
+     * @return The codec, expected line separator, and exact encoding of {@code 0123456789abcdefghijk}.
+     */
+    static Stream<Arguments> constructorCases() {
+        final String first = "GAYTEMZUGU3DOOBZMFRGGZDFMZTWQ2LK";
+        final String last = "NM======";
+        final String unchunked = first + last;
+        final String mixed = " $\n\r\t";
+        return Stream.of(
+                Arguments.of(Named.of("default", new Base32()), null, unchunked),
+                Arguments.of(Named.of("negative length", new Base32(-1)), null, unchunked),
+                Arguments.of(Named.of("negative length, empty separator", new Base32(-1, new byte[0])), null, unchunked),
+                // Base32 skips separator validation when the requested line length is negative.
+                Arguments.of(Named.of("negative length, alphabet digit", new Base32(-1, new byte[] { 'A' })), null, unchunked),
+                Arguments.of(Named.of("null separator", new Base32(32, null)), "", unchunked),
+                Arguments.of(Named.of("empty separator", new Base32(32, new byte[0])), "", unchunked),
+                Arguments.of(Named.of("rounded length, default CRLF", new Base32(34)), "\r\n", first + "\r\n" + last + "\r\n"),
+                Arguments.of(Named.of("single-byte separator", new Base32(32, new byte[] { '$' })), "$", first + "$" + last + "$"),
+                Arguments.of(Named.of("mixed separator", new Base32(32, StringUtils.getBytesUsAscii(mixed))), mixed, first + mixed + last + mixed),
+                Arguments.of(Named.of("custom padding", new Base32(32, new byte[] { '\n' }, false, (byte) '%')), "\n", first + "\nNM%%%%%%\n"));
     }
 
     /**
@@ -702,6 +725,15 @@ class Base32Test {
         assertEquals(encoded.length, codec.getEncodedLength(input));
     }
 
+    @Test
+    void testConstructorRejectsInvalidSeparatorOrPadding() {
+        assertThrows(IllegalArgumentException.class, () -> new Base32(32, new byte[] { 'A' }), "'A' as a line separator");
+        assertThrows(IllegalArgumentException.class, () -> new Base32(32, new byte[] { '=' }), "'=' as a line separator");
+        assertThrows(IllegalArgumentException.class, () -> new Base32(32, new byte[] { 'A', '$' }), "'A$' as a line separator");
+        assertThrows(IllegalArgumentException.class, () -> new Base32(32, new byte[] { '\n' }, false, (byte) 'A'), "'A' as padding");
+        assertThrows(IllegalArgumentException.class, () -> new Base32(32, new byte[] { '\n' }, false, (byte) ' '), "' ' as padding");
+    }
+
     @ParameterizedTest
     @ValueSource(booleans = { false, true })
     void testConstructorReusesBuiltInDecodeTable(final boolean useHex) {
@@ -711,25 +743,15 @@ class Base32Test {
         assertAlphabet(codec, useHex ? BASE32HEX_TEST_CASES : BASE32_TEST_CASES);
     }
 
-    @Test
-    void testConstructors() {
-        Base32 base32;
-        base32 = new Base32();
-        base32 = new Base32(-1);
-        base32 = new Base32(-1, new byte[] {});
-        base32 = new Base32(32, new byte[] {});
-        // This is different behavior than Base64 which validates the separator
-        // even when line length is negative.
-        base32 = new Base32(-1, new byte[] { 'A' });
-        base32 = new Base32(32, new byte[] { '$' }); // OK
-        assertArrayEquals(new byte[0], new Base32(32, null).getLineSeparator(), "null line separator use an empty array");
-        assertThrows(IllegalArgumentException.class, () -> new Base32(32, new byte[] { 'A' }), "'A' as a line separator");
-        assertThrows(IllegalArgumentException.class, () -> new Base32(32, new byte[] { '=' }), "'=' as a line separator");
-        assertThrows(IllegalArgumentException.class, () -> new Base32(32, new byte[] { 'A', '$' }), "'A$' as a line separator");
-        assertThrows(IllegalArgumentException.class, () -> new Base32(32, new byte[] { '\n' }, false, (byte) 'A'), "'A' as padding");
-        assertThrows(IllegalArgumentException.class, () -> new Base32(32, new byte[] { '\n' }, false, (byte) ' '), "' ' as padding");
-        base32 = new Base32(32, new byte[] { ' ', '$', '\n', '\r', '\t' }); // OK
-        assertNotNull(base32);
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("constructorCases")
+    void testConstructors(final Base32 codec, final String separator, final String expected) {
+        final byte[] input = StringUtils.getBytesUsAscii("0123456789abcdefghijk");
+        final byte[] encoded = StringUtils.getBytesUsAscii(expected);
+        assertArrayEquals(StringUtils.getBytesUsAscii(separator), codec.getLineSeparator());
+        assertArrayEquals(encoded, codec.encode(input));
+        assertArrayEquals(input, codec.decode(encoded));
+        assertEquals(encoded.length, codec.getEncodedLength(input));
     }
 
     /**
