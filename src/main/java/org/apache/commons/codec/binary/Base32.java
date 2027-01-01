@@ -26,7 +26,7 @@ import org.apache.commons.codec.CodecPolicy;
  *
  * <p>
  * The default encoder uses the Base32 alphabet, {@code '='} padding, and no line breaks. Use {@link Builder} to select Base32 Hex or a custom
- * alphabet. Positive line lengths are rounded down to a multiple of eight. The default line separator is CRLF.
+ * alphabet. The encoder rounds positive line lengths down to a multiple of eight. Values below eight disable chunking. The default line separator is CRLF.
  * </p>
  *
  * <p>
@@ -72,6 +72,11 @@ public class Base32 extends BaseNCodec {
      * <p>
      * Both {@link #setHexEncodeTable(boolean)} and {@link #setHexDecodeTable(boolean)} replace the encode and decode tables.
      * Passing {@code true} selects Base32 Hex. Passing {@code false} to either method restores standard Base32.
+     * </p>
+     *
+     * <p>
+     * {@link #setLineLength(int)} sets the maximum encoded line length, rounded down to a multiple of eight. Values below eight disable chunking.
+     * For any positive requested length, {@link #get()} validates the line separator even if the length rounds down to zero.
      * </p>
      *
      * @since 1.17.0
@@ -409,13 +414,9 @@ public class Base32 extends BaseNCodec {
     }
 
     /**
-     * Constructs a Base32 codec used for decoding and encoding.
-     * <p>
-     * When encoding the line length is given in the constructor, the line separator is CRLF.
-     * </p>
+     * Constructs a Base32 codec that uses CRLF for line breaks.
      *
-     * @param lineLength Each line of encoded data will be at most of the given length (rounded down to the nearest multiple of 8). If lineLength &lt;= 0, then
-     *                   the output will not be divided into lines (chunks). Ignored when decoding leniently.
+     * @param lineLength Maximum encoded line length, rounded down to a multiple of eight. Values below eight disable chunking. Ignored in lenient decoding.
      * @deprecated Use {@link #builder()} and {@link Builder}.
      */
     @Deprecated
@@ -424,18 +425,11 @@ public class Base32 extends BaseNCodec {
     }
 
     /**
-     * Constructs a Base32 codec used for decoding and encoding.
-     * <p>
-     * When encoding the line length and line separator are given in the constructor.
-     * </p>
-     * <p>
-     * Line lengths that aren't multiples of 8 will still essentially end up being multiples of 8 in the encoded data.
-     * </p>
+     * Constructs a Base32 codec with the given line length and separator.
      *
-     * @param lineLength    Each line of encoded data will be at most of the given length (rounded down to the nearest multiple of 8). If lineLength &lt;= 0,
-     *                      then the output will not be divided into lines (chunks). Ignored when decoding leniently.
+     * @param lineLength    Maximum encoded line length, rounded down to a multiple of eight. Values below eight disable chunking. Ignored in lenient decoding.
      * @param lineSeparator The bytes ending each line. A null or empty array disables chunking.
-     * @throws IllegalArgumentException Thrown if the line length is positive and the separator contains a Base32 digit, a decoding alias, or padding.
+     * @throws IllegalArgumentException Thrown if the requested line length is positive and the separator contains a Base32 digit, a decoding alias, or padding.
      * @deprecated Use {@link #builder()} and {@link Builder}.
      */
     @Deprecated
@@ -444,16 +438,9 @@ public class Base32 extends BaseNCodec {
     }
 
     /**
-     * Constructs a Base32 / Base32 Hex codec used for decoding and encoding.
-     * <p>
-     * When encoding the line length and line separator are given in the constructor.
-     * </p>
-     * <p>
-     * Line lengths that aren't multiples of 8 will still essentially end up being multiples of 8 in the encoded data.
-     * </p>
+     * Constructs a Base32 or Base32 Hex codec with the given line length and separator.
      *
-     * @param lineLength    Each line of encoded data will be at most of the given length (rounded down to the nearest multiple of 8). If lineLength &lt;= 0,
-     *                      then the output will not be divided into lines (chunks). Ignored when decoding leniently.
+     * @param lineLength    Maximum encoded line length, rounded down to a multiple of eight. Values below eight disable chunking. Ignored in lenient decoding.
      * @param lineSeparator The bytes ending each line. A null or empty array disables chunking.
      * @param useHex
      *               <ul>
@@ -462,7 +449,7 @@ public class Base32 extends BaseNCodec {
      *               <li>If false, then use <a href="https://datatracker.ietf.org/doc/html/rfc4648#section-6">RFC 4648 Section 6, Table 3: The Base 32
      *               Alphabet</a></li>
      *               </ul>
-     * @throws IllegalArgumentException Thrown if the line length is positive and the separator contains a Base32 digit, a decoding alias, or padding.
+     * @throws IllegalArgumentException Thrown if the requested line length is positive and the separator contains a Base32 digit, a decoding alias, or padding.
      * @deprecated Use {@link #builder()} and {@link Builder}.
      */
     @Deprecated
@@ -471,16 +458,9 @@ public class Base32 extends BaseNCodec {
     }
 
     /**
-     * Constructs a Base32 / Base32 Hex codec used for decoding and encoding.
-     * <p>
-     * When encoding the line length and line separator are given in the constructor.
-     * </p>
-     * <p>
-     * Line lengths that aren't multiples of 8 will still essentially end up being multiples of 8 in the encoded data.
-     * </p>
+     * Constructs a Base32 or Base32 Hex codec with the given line length, separator, and padding.
      *
-     * @param lineLength    Each line of encoded data will be at most of the given length (rounded down to the nearest multiple of 8). If lineLength &lt;= 0,
-     *                      then the output will not be divided into lines (chunks). Ignored when decoding leniently.
+     * @param lineLength    Maximum encoded line length, rounded down to a multiple of eight. Values below eight disable chunking. Ignored in lenient decoding.
      * @param lineSeparator The bytes ending each line. A null or empty array disables chunking.
      * @param useHex
      *               <ul>
@@ -490,8 +470,8 @@ public class Base32 extends BaseNCodec {
      *               Alphabet</a></li>
      *               </ul>
      * @param padding       The padding byte.
-     * @throws IllegalArgumentException Thrown if the padding byte is whitespace, a Base32 digit, or a decoding alias, or if the line length is positive
-     *                                  and the separator contains a Base32 digit, a decoding alias, or the padding byte.
+     * @throws IllegalArgumentException Thrown if the padding byte is whitespace, a Base32 digit, or a decoding alias, or if the requested line length
+     *                                  is positive and the separator contains a Base32 digit, a decoding alias, or the padding byte.
      * @deprecated Use {@link #builder()} and {@link Builder}.
      */
     @Deprecated
@@ -500,16 +480,9 @@ public class Base32 extends BaseNCodec {
     }
 
     /**
-     * Constructs a Base32 / Base32 Hex codec used for decoding and encoding.
-     * <p>
-     * When encoding the line length and line separator are given in the constructor.
-     * </p>
-     * <p>
-     * Line lengths that aren't multiples of 8 will still essentially end up being multiples of 8 in the encoded data.
-     * </p>
+     * Constructs a Base32 or Base32 Hex codec with the given line length, separator, padding, and decoding policy.
      *
-     * @param lineLength     Each line of encoded data will be at most of the given length (rounded down to the nearest multiple of 8). If lineLength &lt;= 0,
-     *                       then the output will not be divided into lines (chunks). Ignored when decoding leniently.
+     * @param lineLength     Maximum encoded line length, rounded down to a multiple of eight. Values below eight disable chunking. Ignored in lenient decoding.
      * @param lineSeparator  The bytes ending each line. A null or empty array disables chunking.
      * @param useHex
      *               <ul>
@@ -520,8 +493,8 @@ public class Base32 extends BaseNCodec {
      *               </ul>
      * @param padding        The padding byte.
      * @param decodingPolicy The decoding policy.
-     * @throws IllegalArgumentException Thrown if the padding byte is whitespace, a Base32 digit, or a decoding alias, or if the line length is positive
-     *                                  and the separator contains a Base32 digit, a decoding alias, or the padding byte.
+     * @throws IllegalArgumentException Thrown if the padding byte is whitespace, a Base32 digit, or a decoding alias, or if the requested line length
+     *                                  is positive and the separator contains a Base32 digit, a decoding alias, or the padding byte.
      * @since 1.15
      * @deprecated Use {@link #builder()} and {@link Builder}.
      */
