@@ -730,12 +730,12 @@ class Base32Test {
         assertNull(new Base32().encode(null), "empty Base32 encode");
         result = new Base32().encode(empty, 0, 1);
         assertEquals(0, result.length, "empty Base32 encode with offset");
-        assertNull(new Base32().encode(null), "empty Base32 encode with offset");
+        assertNull(new Base32().encode(null, 0, 1), "empty Base32 encode with offset");
 
         empty = new byte[0];
         result = new Base32().decode(empty);
         assertEquals(0, result.length, "empty Base32 decode");
-        assertNull(new Base32().decode((byte[]) null), "empty Base32 encode");
+        assertNull(new Base32().decode((byte[]) null), "empty Base32 decode");
     }
 
     private void testImpossibleCases(final Base32 codec, final String[] impossible_cases) {
