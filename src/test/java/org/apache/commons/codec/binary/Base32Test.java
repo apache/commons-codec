@@ -28,6 +28,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
+import java.util.Locale;
 import java.util.stream.IntStream;
 
 import org.apache.commons.codec.CodecPolicy;
@@ -245,7 +246,7 @@ class Base32Test {
             } else {
                 expected = (String) element[1];
             }
-            assertEquals(expected.toUpperCase(), codec.encodeAsString((byte[]) element[0]));
+            assertEquals(expected.toUpperCase(Locale.ROOT), codec.encodeAsString((byte[]) element[0]));
         }
     }
 
@@ -339,9 +340,9 @@ class Base32Test {
 
     @Test
     void testBase32HexSamplesReverseLowercase() throws Exception {
-        final Base32 codec = new Base32(true);
+        final Base32 codec = Base32.builder().setHexEncodeTable(true).get();
         for (final String[] element : BASE32HEX_TEST_CASES) {
-            assertEquals(element[0], new String(codec.decode(element[1].toLowerCase()), CHARSET_UTF8));
+            assertEquals(element[0], new String(codec.decode(element[1].toLowerCase(Locale.ROOT)), CHARSET_UTF8));
         }
     }
 
