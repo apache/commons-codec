@@ -269,6 +269,20 @@ class BaseNCodecTest {
         return cases.build();
     }
 
+    /**
+     * Supplies complete blocks and the padding, if any, that follows a lone digit in the next block.
+     *
+     * @return The codec name, builder, encoded block, decoded block, and padding.
+     */
+    static Stream<Arguments> singleTrailingDigitCases() {
+        return Stream.of(
+                Arguments.of("Base16", Base16.builder(), "66", "f", ""),
+                Arguments.of("Base32", Base32.builder(), "MZXW6YTB", "fooba", ""),
+                Arguments.of("Base32 padded", Base32.builder(), "MZXW6YTB", "fooba", "======="),
+                Arguments.of("Base64", Base64.builder(), "Zm9v", "foo", ""),
+                Arguments.of("Base64 padded", Base64.builder(), "Zm9v", "foo", "==="));
+    }
+
     BaseNCodec codec;
 
     @BeforeEach
@@ -602,6 +616,23 @@ class BaseNCodecTest {
     @MethodSource("org.apache.commons.codec.binary.BaseNCodecInputStreamTest#codecs")
     void testDecodeNullObject(final String name, final BaseNCodec decoder) {
         assertThrows(DecoderException.class, () -> decoder.decode((Object) null), name);
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("singleTrailingDigitCases")
+    void testDecodeSingleTrailingDigit(final String name, final AbstractBuilder<? extends BaseNCodec, ?> builder, final String block, final String decoded,
+            final String padding) {
+        final BaseNCodec lenient = builder.setDecodingPolicy(CodecPolicy.LENIENT).get();
+        final BaseNCodec strict = builder.setDecodingPolicy(CodecPolicy.STRICT).get();
+        final byte[] expected = StringUtils.getBytesUsAscii(decoded);
+        for (final byte digit : builder.getEncodeTable()) {
+            final String tail = (char) digit + padding;
+            final String input = block + tail;
+            assertArrayEquals(BaseNCodec.EMPTY_BYTE_ARRAY, lenient.decode(tail), tail);
+            assertArrayEquals(expected, lenient.decode(input), input);
+            assertThrows(IllegalArgumentException.class, () -> strict.decode(tail), tail);
+            assertThrows(IllegalArgumentException.class, () -> strict.decode(input), input);
+        }
     }
 
     /**
