@@ -22,6 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -36,8 +37,10 @@ import org.apache.commons.codec.DecoderException;
 import org.apache.commons.lang3.ArrayUtils;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * Tests {@link Base32}.
@@ -560,6 +563,65 @@ class Base32Test {
         for (final String impossible : impossible_cases) {
             assertThrows(IllegalArgumentException.class, () -> codec.decode(impossible));
         }
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "LENIENT, 0", "LENIENT, 16", "STRICT, 0", "STRICT, 16" })
+    void testDecodeBufferGrowth(final CodecPolicy policy, final int lineLength) {
+        final Base32 codec = Base32.builder().setDecodingPolicy(policy).setLineLength(lineLength).get();
+        final int capacity = codec.getDefaultBufferSize();
+        // Start at the last complete five-byte block and continue through the first byte that requires growth.
+        for (int length = capacity - capacity % 5; length <= capacity + 1; length++) {
+            final byte[] data = new byte[length];
+            Arrays.fill(data, (byte) 0xa5);
+            final byte[] encoded = codec.encode(data);
+            final BaseNCodec.Context context = new BaseNCodec.Context();
+            codec.decode(encoded, 0, encoded.length, context);
+            codec.decode(encoded, 0, BaseNCodec.EOF, context);
+            assertEquals(length, context.pos);
+            if (length <= capacity) {
+                assertEquals(capacity, context.buffer.length, "Decoded length " + length);
+            }
+            assertArrayEquals(data, Arrays.copyOf(context.buffer, context.pos));
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "MY, f", "MZX, f", "MZXQ, fo", "MZXW6, foo", "MZXW6Y, foo", "MZXW6YQ, foob", "MZXW6YTB, fooba" })
+    void testDecodeReusesExactSizeBuffer(final String encoded, final String expected) {
+        final Base32 codec = new Base32();
+        final byte[] input = StringUtils.getBytesUsAscii(encoded);
+        final byte[] buffer = new byte[expected.length()];
+        final BaseNCodec.Context context = new BaseNCodec.Context();
+        context.buffer = buffer;
+        codec.decode(input, 0, input.length, context);
+        codec.decode(input, 0, BaseNCodec.EOF, context);
+        assertSame(buffer, context.buffer);
+        assertEquals(expected.length(), context.pos);
+        assertArrayEquals(StringUtils.getBytesUsAscii(expected), buffer);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "!", "A", "A=======" })
+    void testDecodeSkipsAllocationForEmptyOutput(final String encoded) {
+        final Base32 codec = new Base32();
+        final byte[] input = StringUtils.getBytesUsAscii(encoded);
+        final BaseNCodec.Context context = new BaseNCodec.Context();
+        codec.decode(input, 0, input.length, context);
+        codec.decode(input, 0, BaseNCodec.EOF, context);
+        assertNull(context.buffer);
+        assertEquals(0, codec.available(context));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "A=======", "MC======", "MZX=====", "MZXE====", "MZXWB===", "MZXW6Y==", "MZXW6YB=" })
+    void testDecodeStrictInvalidFinalBlockDoesNotAllocateBuffer(final String encoded) {
+        final Base32 codec = Base32.builder().setDecodingPolicy(CodecPolicy.STRICT).get();
+        final byte[] input = StringUtils.getBytesUsAscii(encoded);
+        final BaseNCodec.Context context = new BaseNCodec.Context();
+        codec.decode(input, 0, input.length, context);
+        assertThrows(IllegalArgumentException.class, () -> codec.decode(input, 0, BaseNCodec.EOF, context));
+        assertNull(context.buffer);
     }
 
     @Test

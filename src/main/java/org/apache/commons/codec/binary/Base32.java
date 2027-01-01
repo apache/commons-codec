@@ -323,8 +323,7 @@ public class Base32 extends BaseNCodec {
     }
 
     /**
-     * Convenience variable to help us determine when our buffer is going to run out of room and needs resizing. {@code encodeSize = {@link
-     * #BYTES_PER_ENCODED_BLOCK} + lineSeparator.length;}
+     * Number of bytes to reserve for an encoded block, including any line separator.
      */
     private final int encodeSize;
 
@@ -576,7 +575,6 @@ public class Base32 extends BaseNCodec {
                 validateCanonicalEnd(true, context);
             }
         }
-        final int decodeSize = this.encodeSize - 1;
         for (int i = 0; i < inAvail; i++) {
             final int b = input[inPos++] & 0xff;
             if (isStrictDecoding()) {
@@ -588,7 +586,6 @@ public class Base32 extends BaseNCodec {
                 context.eof = true;
                 break;
             }
-            final byte[] buffer = ensureBufferSize(decodeSize, context);
             if (b < this.decodeTable.length) {
                 final int result = this.decodeTable[b];
                 if (result >= 0) {
@@ -596,6 +593,7 @@ public class Base32 extends BaseNCodec {
                     // collect decoded bytes
                     context.lbitWorkArea = (context.lbitWorkArea << BITS_PER_ENCODED_BYTE) + result;
                     if (context.modulus == 0) { // we can output the 5 bytes
+                        final byte[] buffer = ensureBufferSize(BYTES_PER_UNENCODED_BLOCK, context);
                         buffer[context.pos++] = (byte) (context.lbitWorkArea >> 32 & MASK_8BITS);
                         buffer[context.pos++] = (byte) (context.lbitWorkArea >> 24 & MASK_8BITS);
                         buffer[context.pos++] = (byte) (context.lbitWorkArea >> 16 & MASK_8BITS);
@@ -608,7 +606,7 @@ public class Base32 extends BaseNCodec {
         // Strict decoding waits for physical EOF to validate the complete input.
         // Lenient decoding also treats the first padding byte as EOF.
         if (context.eof && context.modulus > 0) { // if modulus == 0, nothing to do
-            final byte[] buffer = ensureBufferSize(decodeSize, context);
+            final byte[] buffer;
             // Only 2, 4, 5 or 7 digits can form a valid partial block. Lenient decoding keeps all complete bytes.
             switch (context.modulus) {
             case 1: // Five bits cannot form a byte.
@@ -616,21 +614,25 @@ public class Base32 extends BaseNCodec {
                 break;
             case 2: // 10 bits, drop 2 and output one byte
                 validateCharacter(MASK_2_BITS, context);
+                buffer = ensureBufferSize(1, context);
                 buffer[context.pos++] = (byte) (context.lbitWorkArea >> 2 & MASK_8BITS);
                 break;
             case 3: // 15 bits, drop 7 and output 1 byte, or raise an exception
                 validateTrailingCharacters();
                 // Not possible from a valid encoding but decode anyway
+                buffer = ensureBufferSize(1, context);
                 buffer[context.pos++] = (byte) (context.lbitWorkArea >> 7 & MASK_8BITS);
                 break;
             case 4: // 20 bits = 2*8 + 4
                 validateCharacter(MASK_4_BITS, context);
+                buffer = ensureBufferSize(2, context);
                 context.lbitWorkArea = context.lbitWorkArea >> 4; // drop 4 bits
                 buffer[context.pos++] = (byte) (context.lbitWorkArea >> 8 & MASK_8BITS);
                 buffer[context.pos++] = (byte) (context.lbitWorkArea & MASK_8BITS);
                 break;
             case 5: // 25 bits = 3*8 + 1
                 validateCharacter(MASK_1_BITS, context);
+                buffer = ensureBufferSize(3, context);
                 context.lbitWorkArea = context.lbitWorkArea >> 1;
                 buffer[context.pos++] = (byte) (context.lbitWorkArea >> 16 & MASK_8BITS);
                 buffer[context.pos++] = (byte) (context.lbitWorkArea >> 8 & MASK_8BITS);
@@ -639,6 +641,7 @@ public class Base32 extends BaseNCodec {
             case 6: // 30 bits = 3*8 + 6, or raise an exception
                 validateTrailingCharacters();
                 // Not possible from a valid encoding but decode anyway
+                buffer = ensureBufferSize(3, context);
                 context.lbitWorkArea = context.lbitWorkArea >> 6;
                 buffer[context.pos++] = (byte) (context.lbitWorkArea >> 16 & MASK_8BITS);
                 buffer[context.pos++] = (byte) (context.lbitWorkArea >> 8 & MASK_8BITS);
@@ -646,6 +649,7 @@ public class Base32 extends BaseNCodec {
                 break;
             case 7: // 35 bits = 4*8 +3
                 validateCharacter(MASK_3_BITS, context);
+                buffer = ensureBufferSize(4, context);
                 context.lbitWorkArea = context.lbitWorkArea >> 3;
                 buffer[context.pos++] = (byte) (context.lbitWorkArea >> 24 & MASK_8BITS);
                 buffer[context.pos++] = (byte) (context.lbitWorkArea >> 16 & MASK_8BITS);
