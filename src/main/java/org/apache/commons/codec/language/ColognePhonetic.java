@@ -340,9 +340,6 @@ public class ColognePhonetic implements StringEncoder {
             } else {
                 nextChar = CHAR_IGNORE;
             }
-            if (chr < 'A' || chr > 'Z') {
-                continue; // ignore unwanted characters
-            }
             if (arrayContains(AEIJOUY, chr)) {
                 output.put('0');
             } else if (chr == 'B' || chr == 'P' && nextChar != 'H') {
@@ -433,21 +430,26 @@ public class ColognePhonetic implements StringEncoder {
     private char[] preprocess(final String text) {
         // This converts German small sharp s (Eszett) to SS
         final char[] chrs = text.toUpperCase(Locale.GERMAN).toCharArray();
+        int count = 0;
         for (int index = 0; index < chrs.length; index++) {
-            switch (chrs[index]) {
+            char ch = chrs[index];
+            switch (ch) {
             case '\u00C4': // capital A, umlaut mark
-                chrs[index] = 'A';
+                ch = 'A';
                 break;
             case '\u00DC': // capital U, umlaut mark
-                chrs[index] = 'U';
+                ch = 'U';
                 break;
             case '\u00D6': // capital O, umlaut mark
-                chrs[index] = 'O';
+                ch = 'O';
                 break;
             default:
                 break;
             }
+            if (ch >= 'A' && ch <= 'Z') {
+                chrs[count++] = ch;
+            }
         }
-        return chrs;
+        return Arrays.copyOf(chrs, count);
     }
 }
